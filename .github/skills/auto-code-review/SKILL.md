@@ -1,9 +1,25 @@
-# Auto code review
+---
+name: Ai-code-review
+description: Reviews pull requests for correctness, security, performance, API and database risks, test gaps, and dependency vulnerabilities. Use when reviewing code changes or pull requests.
+---
 
-Review the proposed changes against the surrounding code, project conventions,
-and applicable tests. Focus on concrete defects introduced by the change;
-distinguish verified problems from speculative concerns. Do not make edits,
-approve, or merge changes as part of a review.
+# Ai code review
+
+Review the complete proposed change against the surrounding implementation,
+project conventions, and available tests. Follow this process:
+
+1. Read the full diff and identify affected behavior, interfaces, data flows,
+   configuration, and dependencies.
+2. Read relevant callers, callees, schemas, tests, and existing error-handling
+   patterns to establish context. Do not infer behavior from filenames or
+   assumptions about an unknown stack.
+3. Check each applicable area below. Trace realistic input and failure paths;
+   consider both changed code and effects on existing behavior.
+4. Report only distinct, actionable defects introduced by the change, with
+   evidence and locations in changed lines. Do not make edits, approve, or
+   merge changes as part of a review.
+5. If there are no findings, say so explicitly. State any important validation
+   limits, such as tests that were not run, without implying they passed.
 
 ## Review areas
 
@@ -32,6 +48,8 @@ approve, or merge changes as part of a review.
 - **Tests:** Check whether changed behavior and important edge cases are
   covered. Report a test gap only when it leaves a concrete regression risk
   unverified; do not ask for tests that merely restate implementation details.
+  Check that tests assert observable behavior, include relevant failure and
+  boundary cases, and are consistent with the project's actual test tooling.
 - **Dependencies:** Review dependency and lockfile changes for known or
   clearly indicated vulnerabilities, suspicious sources, unnecessary
   additions, incompatible version changes, and supply-chain risks. Do not

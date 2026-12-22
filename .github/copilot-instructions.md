@@ -1,10 +1,15 @@
 # Copilot instructions
 
-For code reviews, follow the repository's
-[`auto-code-review` skill](skills/auto-code-review/SKILL.md). Review the full
-change in context, report only actionable issues introduced by the change, and
-avoid duplicate comments and unsupported assumptions.
+For pull request reviews, follow the repository's
+[`Ai-code-review` skill](skills/Ai-code-review/SKILL.md). Review the entire
+diff and relevant surrounding implementation, tests, configuration, and
+dependency changes. Check for regressions and security issues; do not infer
+frameworks, runtime behavior, or test commands that are not evidenced by the
+repository.
 
-Every finding must include a severity (Critical, High, Medium, or Low), file
-path and line number, a description, why it matters, and a recommended solution.
-Do not approve or merge changes on the user's behalf.
+Report only actionable issues introduced by the change. Every finding must
+include exactly one severity (Critical, High, Medium, or Low), the changed file
+path and line number, the problem, its impact, and a concrete recommendation.
+Avoid duplicate comments, speculative findings, and findings outside the diff.
+State important validation limits and say explicitly when no findings were
+identified. Never approve or merge a pull request.
