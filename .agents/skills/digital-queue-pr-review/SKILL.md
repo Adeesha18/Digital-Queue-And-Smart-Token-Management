@@ -88,110 +88,55 @@ DigitalQueue.Data           -- EF Core 10 Code First --> Microsoft SQL Server
 
 #### Locate the affected code
 
-Routes below are relative to /api. Check the controller attributes and feature DTOs before changing a contract; controller names do not always match URL segments.
+Routes below are relative to /api. Check the controller attributes and feature DTOs rather than assuming a path is current.
 
-| Workflow | Entry points | Trace through |
-| --- | --- | --- |
-| Registration and login | POST auth/register, auth/login | AuthController, AuthService, UserRepository |
-| Staff administration | GET or POST staff, PUT staff/{staffId}/counters, PATCH staff/{staffId}/status | UsersController, UserService, UserRepository and CounterRepository |
-| Service configuration and capacity | services, services/{serviceId}/availability | ServicesController, ServiceManagementService, ServiceRepository |
-| Counter availability | staff/me/counters, services/{serviceId}/counters | CountersController, CounterService, CounterRepository |
-| Booking, cancellation and audit | tokens, tokens/me, tokens/{tokenId}/cancel or history | TokensController, TokenService, TokenRepository |
-| Position and processing | services/{serviceId}/queue, counters/{counterId}/call-next, tokens/{tokenId}/position, start, complete or skip | QueueController, QueueService, QueueRepository |
-| Daily counts and durations | GET reports/daily | ReportsController, ReportService, ReportRepository |
-
-## Edge-case checks by feature
-
-Use these as probes, not automatic findings. Add cases specific to the proposed change.
-
-### Authentication, identity and data exposure
-
-- Compare normalized registration and login for case, whitespace, malformed or oversized email, duplicate concurrent requests, blank names, and password length boundaries. Confirm password hashing and generic credential failures. Check that credentials, hashes, signing keys, bearer tokens and personal data do not leak into logs, errors, fixtures or response DTOs.
-- Check attempted overposting of role, active state, owner, token number, counter or status. Use the authenticated identity, not caller-supplied ownership. Public registration must never create privileged users. Verify repeat or simultaneous first-admin provisioning cannot silently replace or duplicate the administrator.
-- Check missing, malformed, expired, wrongly signed, wrong-issuer or wrong-audience JWTs; missing identity claims; disabled users or changed roles with previously valid tokens. Verify assignment revocation is effective without another login.
-- Test direct requests as well as menu flows. Vary token, service and counter IDs independently, including a second customer, two Staff on different counters of one service, no assignments and omitted report filters. Verify authorization before exposing data or triggering unrelated mutations.
-
-### Services, schedules, counters and staff
-
-- Review zero, negative and maximum limits; empty, repeated or invalid weekdays; closed and inactive services; schedule replacement versus partial updates. Check capacity reductions below consumed demand and closure or deactivation with future bookings or occupied counters.
-- Distinguish omitted isActive from explicit false. Check absent, empty, repeated, nonexistent and inactive counter IDs when replacing assignments. Clearing a list, reactivating a prior assignment or changing staff status must not duplicate rows or strand live work.
-- Check multiple counters per service and multiple assignments per counter. Reject reassignment or deactivation while busy. Verify old service reports after an idle counter moves. Do not derive historical service from the counter's current assignment.
-
-### Booking, capacity and calendar boundaries
-
-- Use the configured facility zone (currently Asia/Kolkata), not machine date or UTC date. Check yesterday, today, +15 inclusive and +16, month/year rollover, leap day, local midnight versus UTC midnight, missing dates and malformed dates. Store audit instants in UTC.
-- Revalidate service, schedule, capacity and duplicate active bookings at issuance, even after a successful availability response. Open does not mean capacity remains. Distinguish full, closed and nonexistent services.
-- A customer may have one active booking per service/date. Different services or dates are independent. Booked, Waiting, Called and InService are active. All states except Cancelled consume capacity. Completed and Skipped end active uniqueness but do not free capacity.
-- Verify independent sequences start at 1. If 1 and 2 were issued and 1 is cancelled, the next successful number is 3. Reject unsafe MAX + 1, decrementing a sequence, number reuse, overflow or a second appointment record for one token.
-
-### Token lifecycle and audit
-
-| Starting state | Permitted outcome | Required side effects |
-| --- | --- | --- |
-| New | Booked for future dates; Waiting today | One initial event with null old status, authenticated owner and issued time |
-| Booked | Waiting on the facility date; Cancelled before call | Activate once as System in original issue order; cancellation releases capacity |
-| Waiting | Called by FIFO claim; Cancelled before call | Claim sets current counter and CalledAtUtc; cancellation does not occupy a counter |
-| Called | InService or Skipped | Start records StartedAtUtc; skip requires reason and releases occupancy |
-| InService | Completed | Record CompletedAtUtc and release occupancy without erasing counter ID |
-| Completed, Cancelled, Skipped | None | Reject repeated actions, requeue and recall without adding history |
-
-- Check owner cancellation versus assigned Staff cancellation. Require a nonblank reason for Staff cancellation and skipping; check the 500-character limit. Do not accidentally require a reason from a customer.
-- Check activation on the first relevant operation, repeated reads, concurrent refresh and claim, advance bookings ahead of same-day arrivals, and no early activation of later dates. Past waiting tokens do not enter today's FIFO. Distinguish finishing an already claimed token across midnight from calling an old token.
-- Select the lowest eligible Waiting number for that service and date. Check empty queues, gaps, busy counters, multiple active counters, and staff assigned to the service but not the claimed counter. Do not skip a locked earlier eligible token.
-- For every accepted transition verify exactly one event with the correct actor, prior/new status, counter, timestamp and reason. Only explicit system events use a null actor ID. Check monotonic timestamps, equal-time ordering, flag consistency and no event for rejected transitions.
-
-### SQL Server concurrency and recovery
-
-Inspect [token mappings](../../../DigitalQueue.Data/Configurations/TokenConfiguration.cs), [repositories](../../../DigitalQueue.Data/Repositories/) and [migrations](../../../DigitalQueue.Data/Migrations/) together. Reason about two independent requests and contexts, not two awaits on a shared context.
-
-| Interleaving | What must remain true after commit |
+| Functional area | APIs and related behavior to trace |
 | --- | --- |
-| Two first bookings for a service/date | One sequence; distinct committed numbers if both succeed |
-| Two customers race for one slot | At most one issuance; no capacity overrun or orphan event |
-| Same customer double-submits | At most one active booking for that service/date |
-| Cancellation races another booking or limit edit | Final capacity reflects the committed order; no reused numbers |
-| Two counters claim one token | Only one claim and one Called event |
-| One counter calls twice with two tokens waiting | One occupied token; the other stays eligible |
-| Call races cancellation, deactivation or assignment removal | Only a valid serialized outcome; no stranded or unauthorized claim |
-| Start races skip; complete is retried | One legal outcome; no duplicate event or counter release |
-| Failure after sequence update or before history/commit | No partial token, sequence, occupancy or audit changes |
-| Response lost after commit | Do not assume rollback or blindly replay a non-idempotent operation |
+| Authentication | register/login/bootstrap admin, JWT role and account activity |
+| Service configuration | admin services, schedule, capacity, activation and reporting |
+| Counter/assignment | admin counters and staff assignment; real-time authorization at call/complete/skip |
+| Booking/token | customer availability, issue, cancel, own tokens, reports and history |
+| Queue processing | staff call next, complete, skip; per-counter occupancy and FIFO |
 
-- Verify unique service/date/number, filtered active customer/service/date and filtered occupied-counter indexes. Compare the status flags with SQL checks and nullable counter semantics. Verify restrictive deletes preserve history.
-- Inspect lock scope, isolation, ordering, deadlock handling and any retries. A controlled conflict can be valid; a partial write, duplicate success or swallowed failure is not. Check that exceptions after an intermediate save cannot commit work prematurely.
-- Review generated Up, Down and snapshot against mappings and existing data. Consider backfills before non-null or unique constraints, narrowing lengths, renames mistaken for drops, index filters, cascades and deployment compatibility. Never run destructive migration steps during review.
+### Key invariants
 
-### Position, estimates, history and reports
+- Customer can book only if active and authorized, service schedule permits the facility-local date, booking falls within allowed horizon, and service/date capacity is available. Multiple counters do not multiply capacity.
+- Token numbers are positive, sequential for a given service and local date; consumed numbers must not be reissued. Prevent duplicate sequence initialization in concurrent transactions.
+- Queue order must be stable per service/date by token number, with simultaneous staff calls serialized so a token cannot be claimed twice.
+- At most one Called token occupies a given counter. Completing, skipping, cancelling or moving the token must release the counter atomically and append history.
+- Historical rows survive changes to service assignment, active state, cancellation, or staff assignment. Never repurpose a token as a booking for a different service/date.
+- Staff processing is restricted to an active assignment for the *specific* counter, not any counter offering the same service.
+- Every state transition must be validated and recorded atomically, with original actor, old/new state, timestamp and reason. Failed requests must not partially write.
 
-- Position is one plus the count of lower-numbered Waiting tokens for the same service/date, not the token number or page offset. Recheck after calls and cancellations. Non-Waiting tokens have no position or customers-ahead count.
-- Current baseline: for today's Waiting tokens, average up to 20 recent positive same-service completed durations, multiply by earlier Waiting count and divide by active service counters. Check 0, 2, 3 and more than 20 samples, unrelated services, zero counters, fractional minutes and zero ahead. Unavailable is not zero. Do not treat the PDF's Level 2 example as the Phase 1 formula.
-- Measure service from start to completion and waiting from actual Waiting entry to call, not advance issuance. Check missing or reversed times, duplicate joins, rounding and empty averages. Verify actor details and private reasons do not escape the authorized scope.
-- Reconcile all seven status counts to total issued, including cancellations and zero-count states. Test empty days, no filters, service only, counter only, mismatched filters, reassigned counters and users with no assignments. Counter filters exclude unassigned tokens. Restrict Staff scope before grouping.
+### State transitions and ownership
 
-### REST, console, performance and reliability
+Check the actual TokenStatus enum and transition logic. Verify legal edges, disallowed repeats and non-owner actions. A customer must not cancel another customer's token; admin powers must not silently allow queue processing reserved to Staff. Ensure status changes update the assigned counter, history, ownership and occupancy consistently. The surrounding repo is the source of truth if routes/enums have changed.
 
-- Compare verbs, route constraints, query names, nullability, JSON enum names, date formats, required bodies, unknown properties and response shapes. Check missing or zero IDs, invalid pages, overflow, and stable ordering at 49/50/51 rows with the current page size of 50.
-- Expect safe ProblemDetails: 400 malformed input, 401 invalid authentication, 403 denied access, 404 missing resource, 409 business conflict and generic 500 unexpected failure. Respect a documented non-disclosure policy. Check error bodies for secrets, raw SQL or stack traces.
-- Exercise console reasoning for invalid menu input, EOF, Ctrl+C, malformed dates, expired sessions, empty/non-JSON errors, timeout after submission, logout and login as another role. Check HTTPS outside loopback, redirects, bearer header lifetime and accidental password or JWT display.
-- Evaluate SQL translation and query plans where relevant. Look for unbounded history or activation scans, N+1 round trips, client-side filtering, double-counted joins, blocking async calls, long serializable transactions and cancellation not propagated to EF or HTTP. Explain impact at realistic volume.
+### Concurrency and SQL Server
 
-### Cross-feature regression checks
+- Validate capacity under concurrent issuance and first sequence creation. Confirm safeguards are SQL Server-safe: transaction isolation, unique index and locking decisions must work together.
+- Simultaneous claim-next requests must not return the same token to different counters. Check serializable transaction boundaries, ordering and rechecks.
+- A rollback or uniqueness error cannot leave a committed token/history/counter state inconsistent; if an error is converted to an HTTP response, ensure rollback is explicit where necessary.
+- Re-read live service schedule, capacity, assignment, staff activity and token state inside the transaction when the action depends on them.
+- Check indexes and query shape for service/date/status queue scans; avoid materializing entire histories for one page or facility report.
 
-For each changed rule, pair a valid case with a rejected case and verify what remains persisted. Follow consequences into other features rather than stopping at the HTTP status.
+### Security
 
-| Scenario | Evidence to look for |
-| --- | --- |
-| Booking after the customer's availability screen goes stale | Capacity, closure and duplicate checks run again at write time; rejection leaves no new token or creation event. |
-| Staff loses an assignment between listing and processing | A fresh permission check rejects the action; no timestamp, history or occupancy mutation leaks through. |
-| Queue spans two pages with cancelled numbers and multiple busy counters | Position counts all earlier Waiting rows, not just the displayed page; the next call still selects the earliest eligible row. |
-| An occupied counter finishes after facility midnight | Its old token keeps the original service/date for reports; release does not activate or call a previous day's waiting queue. |
-| A counter moves to another service after completion | Old reports retain the original service, current occupancy is empty, and new Staff access cannot reveal unrelated historical data. |
-| A customer logs out and another signs in on the same console | No old bearer header, token details or cached role survives; failed login cannot restore the previous session. |
-| A migration introduces a filtered unique index on populated tables | Existing rows satisfy the new predicate after backfill; generated SQL matches the model and does not silently discard conflicting history. |
+- JWT issuer/audience/signature/expiry validation and role checks must be consistent across entry points.
+- Anonymous registration cannot set Staff/Admin or active assignments. Bootstrap admin must not be an anonymous API bypass.
+- Check ownership of customer endpoints and scoped staff/admin resources; avoid insecure direct object reference (IDOR).
+- Do not expose password hashes, JWT signing keys, connection strings, or unnecessary customer PII in responses, logs, errors or console output.
+- Check password storage uses appropriate password hashing and comparison, and inactive users/assignments lose privileges promptly.
+
+### Tests and edge cases
+
+- Verify boundary booking dates, closed days, capacity zero and last remaining slot, duplicate requests, invalid roles and ownership, expired JWT, inactive staff, counter reassignment, concurrent calls, competing status changes and rollback.
+- Do not equate EF in-memory behavior with SQL Server transaction/locking correctness.
+- Preserve console/API compatibility: menu input, authorization errors, timeouts and failed network requests should not appear as success.
 
 ## Clean Code and SOLID review
 
-Trace the changed responsibility and its callers. Report an issue only if the diff creates a specific failure, conflicting rule, unsafe dependency or demonstrated maintenance burden. Explain the consequence in project terms, not just the principle's name.
+Use these design principles as diagnostic tools for actual behavior risks; do not report stylistic preferences.
 
 | Principle | What to inspect in this project | Example of an actionable defect |
 | --- | --- | --- |
