@@ -17,7 +17,7 @@ internal static class JwtAuthentication
         var encodedKey = settings.Key ?? "";
         var keyBytes = new byte[encodedKey.Length];
         if (!Convert.TryFromBase64String(encodedKey, keyBytes, out var bytesWritten) || bytesWritten < 32)
-            throw new InvalidOperationException("Set Jwt:Key in DigitalQueue/appsettings.json to at least 32 random bytes encoded as Base64.");
+            throw new InvalidOperationException("Supply Jwt:Key through a secret store or Jwt__Key. Use at least 32 random bytes encoded as Base64.");
 
         var key = new SymmetricSecurityKey(keyBytes[..bytesWritten]);
         var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

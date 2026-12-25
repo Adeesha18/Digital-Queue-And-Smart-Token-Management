@@ -20,7 +20,11 @@ Install the .NET 10 SDK and SQL Server. Use an **approved, new local development
 
 Set `ConnectionStrings:DigitalQueue` in `DigitalQueue/appsettings.json` to your SQL Server connection string. For example, use `Server=localhost;Database=DigitalQueuePhase1Dev;Integrated Security=True;TrustServerCertificate=True` for a local database with Windows authentication.
 
-Set `Jwt:Key` to a stable Base64-encoded signing key generated from at least 32 random bytes. Generate one locally with `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` in PowerShell 7. Use `Jwt:AccessTokenExpirationMinutes` to set how long newly issued tokens last (60 minutes by default). Keep credentials and signing keys out of Git.
+Supply a unique, stable signing key through `Jwt__Key` or Development user secrets. For a new local setup, generate and store it with PowerShell 7. Startup requires a Base64 key containing at least 32 random bytes. Use `Jwt:AccessTokenExpirationMinutes` to set how long new tokens last (60 minutes by default).
+
+```powershell
+dotnet user-secrets set 'Jwt:Key' ([Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))) --project DigitalQueue
+```
 
 ```powershell
 dotnet restore DigitalQueue.slnx
@@ -33,15 +37,21 @@ if (!(Test-Path .tools/dotnet-ef.exe)) {
 
 Verify the printed server and database before applying the [initial migration](DigitalQueue.Data/Migrations/20261222130425_InitialCreate.cs). The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks schema changes. No separate SQL scripts, auto-migration or fixed credentials.
 
-Before provisioning, fill in `Admin:Email` and `Admin:Password` (10–128 characters) in `DigitalQueue/appsettings.json`.
+Before provisioning, supply a private administrator email and a unique password of 10–128 characters through a secret store or temporary environment variables. In PowerShell 7, enter them interactively.
 
 ```powershell
 .tools/dotnet-ef database update --project DigitalQueue.Data --startup-project DigitalQueue
-dotnet run --project DigitalQueue --no-build -- --provision-admin
+$env:Admin__Email = Read-Host 'Administrator email'
+$env:Admin__Password = Read-Host 'Administrator password' -MaskInput
+try {
+    dotnet run --project DigitalQueue --no-build -- --provision-admin
+} finally {
+    Remove-Item Env:Admin__Email, Env:Admin__Password
+}
 dotnet run --project DigitalQueue --no-build
 ```
 
-Provisioning is a one-time CLI operation. Clear the email and password from the settings file after the admin is created. Keep the API shell open. In a **second** terminal:
+Provisioning is a one-time CLI operation. Keep the API shell open. In a **second** terminal:
 
 ```powershell
 dotnet run --project DigitalQueue.ConsoleClient --no-build
@@ -57,7 +67,7 @@ With the API settings filled in, start the API in Development from the repositor
 dotnet run --project DigitalQueue
 ```
 
-Open [Swagger UI](http://localhost:5099/swagger/index.html). Run `POST /api/auth/login`, copy the returned `accessToken`, and paste it into **Authorize**. Swagger adds the Bearer prefix when sending requests to protected endpoints.
+Open [Swagger UI](http://localhost:5000/swagger/index.html). Run `POST /api/auth/login`, copy the returned `accessToken`, and paste it into **Authorize**. Swagger adds the Bearer prefix when sending requests to protected endpoints.
 
 ## Operation and decisions
 
@@ -69,7 +79,16 @@ Open [Swagger UI](http://localhost:5099/swagger/index.html). Run `POST /api/auth
 
 The MVC transaction filter uses SQL Server serializable isolation and a shared scoped DbContext. Assignment, account, availability, sequence, FIFO and occupancy reads stay protected through commit. Unique service/date/number, filtered active-booking and occupied-counter indexes backstop writes. History and state commit together. Duplicate writes and SQL deadlock victims return 409; refresh before retrying. No automatic replay.
 
+Login is a read-only operation outside the serializable transaction. Each API process limits login to 30 requests per source IP and five attempts per normalized email and source IP per 60-second window. Limited requests receive HTTP 429 with `Retry-After`. Requests from a different IP have their own account allowance. Behind a reverse proxy, configure trusted forwarded headers to preserve the client IP.
+
 ## SQL Server acceptance checks
+
+CI runs the SQL Server integration tests for last-slot booking, same-counter and two-counter claims, rollback after SQL writes, and login throttling. To run locally, give the suite an approved SQL Server connection with permission to create and drop disposable databases. The suite generates a fresh database name per test.
+
+```powershell
+$env:DIGITALQUEUE_TEST_SQL = 'Server=localhost;Integrated Security=True;TrustServerCertificate=True'
+dotnet test DigitalQueue.IntegrationTests
+```
 
 On a fresh approved database, verify these with separate console sessions:
 

@@ -31,7 +31,7 @@ internal static class Input
             for (int i = 0; i < options.Length; i++)
                 Console.WriteLine($"{i + 1}. {options[i].Name}");
             Console.WriteLine($"0. {exit}");
-            if (!int.TryParse(Read("Select"), out var choice) || choice < 0 || choice > options.Length)
+            if (!int.TryParse(Read("Select", optional: true), out var choice) || choice < 0 || choice > options.Length)
             {
                 Console.WriteLine("Invalid choice.");
                 continue;

@@ -4,6 +4,10 @@ namespace DigitalQueue.Services;
 
 public sealed class AuthService(IUserRepository users, IPasswordHasher<User> hasher, IAccessTokenIssuer tokens) : IAuthService
 {
+    private static readonly User UnknownUser = new();
+    private static readonly string UnknownPasswordHash = new PasswordHasher<User>()
+        .HashPassword(UnknownUser, Guid.NewGuid().ToString());
+
     public Task<Account> Register(RegisterRequest request, CancellationToken ct)
     {
         return Create(request, UserRole.Customer, ct);
@@ -24,7 +28,8 @@ public sealed class AuthService(IUserRepository users, IPasswordHasher<User> has
     public async Task<LoginResponse> Login(LoginRequest request, CancellationToken ct)
     {
         var user = await users.Login(request.Email.Trim().ToUpperInvariant(), ct);
-        if (user == null || !user.IsActive || hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+        var valid = hasher.VerifyHashedPassword(user ?? UnknownUser, user?.PasswordHash ?? UnknownPasswordHash, request.Password);
+        if (user is not { IsActive: true } || valid == PasswordVerificationResult.Failed)
             throw new RequestFailure(401, "Invalid credentials.");
         return new(tokens.Issue(user), user.Role);
     }
