@@ -34,7 +34,12 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         return new(date, open ? Math.Max(0, item.DailyTokenLimit - await services.Used(serviceId, date, ct)) : 0, open);
     }
 
-    private static ServiceInfo Info(Service s) => new(s.ServiceId, s.Name, s.DailyTokenLimit, s.IsActive, s.Schedule.Where(x => x.IsOpen).Select(x => (int)x.DayOfWeek).Order().ToArray());
+    private static ServiceInfo Info(Service s) => new(s.ServiceId, s.Name, s.DailyTokenLimit, s.IsActive, s.Schedule.Where(x => x.IsOpen).Select(x => (int)x.DayOfWeek).Order().ToArray())
+    {
+        ServiceProviderId = s.ServiceProviderId,
+        Code = s.Code,
+        EstimatedDurationMinutes = s.EstimatedDurationMinutes
+    };
     private async Task<ServiceInfo> Configure(Service item, ServiceRequest request, CancellationToken ct)
     {
         var days = request.OpenDays.ToHashSet();

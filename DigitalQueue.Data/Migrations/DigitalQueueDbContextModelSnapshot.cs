@@ -115,10 +115,18 @@ namespace DigitalQueue.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ServiceId"));
 
+                    b.Property<string>("Code")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<int>("DailyTokenLimit")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EstimatedDurationMinutes")
                         .HasColumnType("int");
 
                     b.Property<bool>("IsActive")
@@ -129,12 +137,55 @@ namespace DigitalQueue.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<long?>("ServiceProviderId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("ServiceId");
+
+                    b.HasIndex("ServiceProviderId", "Code")
+                        .IsUnique()
+                        .HasFilter("[ServiceProviderId] IS NOT NULL AND [Code] IS NOT NULL");
 
                     b.ToTable("Services", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Service_Duration", "EstimatedDurationMinutes > 0");
+
                             t.HasCheckConstraint("CK_Service_Limit", "DailyTokenLimit > 0");
                         });
+                });
+
+            modelBuilder.Entity("DigitalQueue.Data.Entities.ServiceProvider", b =>
+                {
+                    b.Property<long>("ServiceProviderId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ServiceProviderId"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("ServiceProviderId");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("ServiceProviders");
                 });
 
             modelBuilder.Entity("DigitalQueue.Data.Entities.ServiceSchedule", b =>
@@ -316,10 +367,15 @@ namespace DigitalQueue.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<long?>("ServiceProviderId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("UserId");
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("ServiceProviderId");
 
                     b.ToTable("Users", null, t =>
                         {
@@ -361,6 +417,14 @@ namespace DigitalQueue.Data.Migrations
                     b.Navigation("Counter");
 
                     b.Navigation("Token");
+                });
+
+            modelBuilder.Entity("DigitalQueue.Data.Entities.Service", b =>
+                {
+                    b.HasOne("DigitalQueue.Data.Entities.ServiceProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("DigitalQueue.Data.Entities.ServiceSchedule", b =>
@@ -428,6 +492,14 @@ namespace DigitalQueue.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Service");
+                });
+
+            modelBuilder.Entity("DigitalQueue.Data.Entities.User", b =>
+                {
+                    b.HasOne("DigitalQueue.Data.Entities.ServiceProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("DigitalQueue.Data.Entities.Counter", b =>

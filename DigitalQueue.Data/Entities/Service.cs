@@ -8,6 +8,9 @@ public sealed class Service
         get; set;
     }
     public string Name { get; set; } = null!;
+    public long? ServiceProviderId { get; set; }
+    public string? Code { get; set; }
+    public int? EstimatedDurationMinutes { get; set; }
     public int DailyTokenLimit
     {
         get; set;

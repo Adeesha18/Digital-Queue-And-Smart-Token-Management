@@ -38,6 +38,7 @@ if (args.Contains("--provision-admin"))
     }
     return;
 }
+await HospitalSeeder.SeedAsync(app);
 await app.RunAsync();
 
 partial class Program

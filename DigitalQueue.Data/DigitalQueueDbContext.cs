@@ -5,6 +5,7 @@ namespace DigitalQueue.Data;
 public sealed class DigitalQueueDbContext(DbContextOptions<DigitalQueueDbContext> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
+    public DbSet<ServiceProvider> ServiceProviders => Set<ServiceProvider>();
     public DbSet<Service> Services => Set<Service>();
     public DbSet<ServiceSchedule> ServiceSchedule => Set<ServiceSchedule>();
     public DbSet<Counter> Counters => Set<Counter>();

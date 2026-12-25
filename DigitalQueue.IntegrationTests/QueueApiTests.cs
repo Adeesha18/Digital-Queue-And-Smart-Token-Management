@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using DigitalQueue.Common.Enums;
+using DigitalQueue.Configuration;
 using DigitalQueue.Data;
 using DigitalQueue.Data.Entities;
+using DigitalQueue.Models.Services;
 using DigitalQueue.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -32,6 +34,64 @@ public sealed class QueueApiTests
     private User secondCustomer = null!;
     private User staff = null!;
     private readonly string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    [TestMethod]
+    public async Task HospitalSeedAuthenticatesAccountsAndPreservesExistingRecords()
+    {
+        const string demoPassword = "Admin";
+        var application = app!;
+        application.Configuration["HospitalSeed:Enabled"] = "true";
+        foreach (var account in new[] { "Admin", "Staff1", "Staff2", "Staff3", "Customer" })
+            application.Configuration[$"HospitalSeed:Passwords:{account}"] = demoPassword;
+
+        await HospitalSeeder.SeedAsync(application);
+        await using var db = new DigitalQueueDbContext(dbOptions);
+        var hospital = await db.ServiceProviders.SingleAsync();
+        Assert.AreEqual("City General Hospital", hospital.Name);
+        Assert.AreEqual("Healthcare", hospital.Category);
+        Assert.IsTrue(hospital.IsActive);
+
+        var accounts = new (string Email, UserRole Role)[]
+        {
+            ("hospital.admin@example.com", UserRole.Admin),
+            ("hospital.staff1@example.com", UserRole.Staff),
+            ("hospital.staff2@example.com", UserRole.Staff),
+            ("hospital.staff3@example.com", UserRole.Staff),
+            ("customer@example.com", UserRole.Customer)
+        };
+        foreach (var (email, role) in accounts)
+            await SignIn(new User { Email = email, Role = role }, demoPassword);
+
+        var customerToken = await SignIn(new User { Email = accounts[^1].Email, Role = UserRole.Customer }, demoPassword);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/services");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", customerToken);
+        using var response = await client.SendAsync(request);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        var services = (await response.Content.ReadFromJsonAsync<ServiceInfo[]>())!;
+        CollectionAssert.AreEqual(new[] { "HOSP-001", "HOSP-002", "HOSP-003", "HOSP-004", "HOSP-005", "HOSP-006" },
+            services.Select(x => x.Code).Order().ToArray());
+        CollectionAssert.AreEqual(new int?[] { 15, 30, 20, 10, 5, 5 },
+            services.OrderBy(x => x.Code).Select(x => x.EstimatedDurationMinutes).ToArray());
+        Assert.IsTrue(services.All(x => x.IsActive && x.ServiceProviderId == hospital.ServiceProviderId));
+
+        var admin = await db.Users.SingleAsync(x => x.Role == UserRole.Admin);
+        var consultation = await db.Services.SingleAsync(x => x.Code == "HOSP-001");
+        admin.Name = "Local Administrator";
+        consultation.DailyTokenLimit = 42;
+        await db.SaveChangesAsync();
+        application.Configuration["HospitalSeed:Passwords:Admin"] = "unused replacement password";
+
+        await HospitalSeeder.SeedAsync(application);
+        db.ChangeTracker.Clear();
+        Assert.AreEqual(1, await db.ServiceProviders.CountAsync());
+        Assert.AreEqual(6, await db.Services.CountAsync());
+        Assert.AreEqual(5, await db.Users.CountAsync());
+        Assert.AreEqual(4, await db.Users.CountAsync(x => x.Role != UserRole.Customer && x.ServiceProviderId == hospital.ServiceProviderId));
+        Assert.IsNull((await db.Users.SingleAsync(x => x.Role == UserRole.Customer)).ServiceProviderId);
+        Assert.AreEqual("Local Administrator", (await db.Users.SingleAsync(x => x.Role == UserRole.Admin)).Name);
+        Assert.AreEqual(42, (await db.Services.SingleAsync(x => x.Code == "HOSP-001")).DailyTokenLimit);
+        await SignIn(new User { Email = accounts[0].Email, Role = UserRole.Admin }, demoPassword);
+    }
 
     [TestInitialize]
     public async Task Start()
@@ -245,9 +305,9 @@ public sealed class QueueApiTests
         return user;
     }
 
-    private async Task<string> SignIn(User user)
+    private async Task<string> SignIn(User user, string? suppliedPassword = null)
     {
-        using var response = await client.PostAsJsonAsync("api/auth/login", new { user.Email, password });
+        using var response = await client.PostAsJsonAsync("api/auth/login", new { user.Email, password = suppliedPassword ?? password });
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = (await response.Content.ReadFromJsonAsync<LoginPayload>())!;
         Assert.AreEqual(user.Role.ToString(), body.Role);

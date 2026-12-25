@@ -32,15 +32,55 @@ dotnet build DigitalQueue.slnx --no-restore
 if (!(Test-Path .tools/dotnet-ef.exe)) {
     dotnet tool install dotnet-ef --version 10.0.5 --tool-path .tools
 }
-.tools/dotnet-ef dbcontext info --project DigitalQueue.Data --startup-project DigitalQueue
+.tools/dotnet-ef dbcontext info --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
 ```
 
-Verify the printed server and database before applying the [initial migration](DigitalQueue.Data/Migrations/20261222130425_InitialCreate.cs). The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks schema changes. No separate SQL scripts, auto-migration or fixed credentials.
+### Database migrations
 
-Before provisioning, supply a private administrator email and a unique password of 10–128 characters through a secret store or temporary environment variables. In PowerShell 7, enter them interactively.
+Verify the server and database printed by `dbcontext info` above. Then list and apply the migrations from the repository root before starting the API. The update applies both the initial schema and the service provider schema required by the hospital seed.
 
 ```powershell
-.tools/dotnet-ef database update --project DigitalQueue.Data --startup-project DigitalQueue
+.\.tools\dotnet-ef.exe migrations list --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+.\.tools\dotnet-ef.exe database update --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+```
+
+When you change the EF model, replace `YourMigrationName` with a descriptive name, generate the migration, and review the generated files before applying it. The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks the schema used to generate the next migration.
+
+```powershell
+.\.tools\dotnet-ef.exe migrations add YourMigrationName --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+```
+
+### City General Hospital development data
+
+On an approved local development database, opt in to seed the active City General Hospital provider, five accounts, and six active services. The commands below use the case-sensitive demo password `Admin` for all five accounts. The seeder hashes each password on account creation.
+
+| Account | Email | Role | Password setting under `HospitalSeed:Passwords` |
+| --- | --- | --- | --- |
+| Hospital Admin | hospital.admin@example.com | Admin | `Admin` |
+| Hospital Staff 1 | hospital.staff1@example.com | Staff | `Staff1` |
+| Hospital Staff 2 | hospital.staff2@example.com | Staff | `Staff2` |
+| Hospital Staff 3 | hospital.staff3@example.com | Staff | `Staff3` |
+| Default Customer | customer@example.com | Customer | `Customer` |
+
+Save the demo password in local user secrets and start the API using its Development launch profile. Use these shared credentials only on a private local development database.
+
+```powershell
+foreach ($account in 'Admin', 'Staff1', 'Staff2', 'Staff3', 'Customer') {
+    dotnet user-secrets set "HospitalSeed:Passwords:${account}" 'Admin' --project DigitalQueue
+}
+dotnet user-secrets set 'HospitalSeed:Enabled' 'true' --project DigitalQueue
+dotnet run --project DigitalQueue
+```
+
+Admin and Staff accounts are linked to the hospital. The Customer account has no provider assignment. Customers and admins can list the six hospital services through `GET /api/services`. Staff service visibility follows existing counter assignments. Seeded services initially open seven days a week with a daily limit of 30 tokens each.
+
+Subsequent startup runs preserve existing accounts, passwords, and service settings. Change `HospitalSeed:Enabled` to `false` to stop future seed runs. The development records persist in the database.
+
+### Manual administrator setup
+
+If you are setting up the API without the hospital seed, provision a private administrator with a unique password of 10–128 characters. In PowerShell 7, enter the credentials interactively.
+
+```powershell
 $env:Admin__Email = Read-Host 'Administrator email'
 $env:Admin__Password = Read-Host 'Administrator password' -MaskInput
 try {

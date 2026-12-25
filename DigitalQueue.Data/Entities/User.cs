@@ -10,6 +10,7 @@ public sealed class User
     public string Name { get; set; } = null!;
     public string Email { get; set; } = null!;
     public string PasswordHash { get; set; } = null!;
+    public long? ServiceProviderId { get; set; }
     public UserRole Role
     {
         get; set;
