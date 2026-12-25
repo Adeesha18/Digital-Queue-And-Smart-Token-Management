@@ -1,0 +1,26 @@
+namespace DigitalQueue.Controllers;
+
+[ApiController, Authorize]
+public sealed class CountersController(ICounterService service) : ControllerBase
+{
+    [HttpGet("api/staff/me/counters")]
+    [Authorize(Roles = "Staff")]
+    public Task<CounterInfo[]> Mine(CancellationToken ct) => service.Mine(ct);
+
+    [HttpGet("api/services/{serviceId}/counters")]
+    [Authorize(Roles = "Staff,Admin")]
+    public Task<CounterInfo[]> List(long serviceId, CancellationToken ct) => service.List(serviceId, ct);
+
+    [HttpPost("api/counters")]
+    [Authorize(Roles = "Admin")]
+    public Task<CounterInfo> Create(CounterRequest request, CancellationToken ct) => service.Create(request, ct);
+
+    [HttpPut("api/counters/{counterId}")]
+    [Authorize(Roles = "Admin")]
+    public Task<CounterInfo> Update(long counterId, CounterRequest request, CancellationToken ct) => service.Update(counterId, request, ct);
+
+    [HttpPatch("api/counters/{counterId}/status")]
+    [Authorize(Roles = "Admin")]
+    public Task<CounterInfo> Status(long counterId, StatusRequest request, CancellationToken ct) => service.Status(counterId, request, ct);
+
+}

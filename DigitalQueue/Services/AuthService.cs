@@ -1,0 +1,31 @@
+using Microsoft.AspNetCore.Identity;
+
+namespace DigitalQueue.Services;
+
+public sealed class AuthService(IUserRepository users, IPasswordHasher<User> hasher, IAccessTokenIssuer tokens) : IAuthService
+{
+    public Task<Account> Register(RegisterRequest request, CancellationToken ct)
+    {
+        return Create(request, UserRole.Customer, ct);
+    }
+
+    public async Task<Account> Create(RegisterRequest request, UserRole role, CancellationToken ct)
+    {
+        var email = request.Email.Trim().ToUpperInvariant();
+        Require(await users.Login(email, ct) == null, "Email already registered.");
+        if (role == UserRole.Admin)
+            Require(!await users.HasAdmin(ct), "Administrator already provisioned.");
+        var user = new User { Name = request.Name.Trim(), Email = email, Role = role, IsActive = true, CreatedAtUtc = DateTime.UtcNow };
+        user.PasswordHash = hasher.HashPassword(user, request.Password);
+        await users.Add(user, ct);
+        return new(user.UserId, user.Name, user.Email, role, true, []);
+    }
+
+    public async Task<LoginResponse> Login(LoginRequest request, CancellationToken ct)
+    {
+        var user = await users.Login(request.Email.Trim().ToUpperInvariant(), ct);
+        if (user == null || !user.IsActive || hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+            throw new RequestFailure(401, "Invalid credentials.");
+        return new(tokens.Issue(user), user.Role);
+    }
+}

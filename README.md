@@ -1,0 +1,88 @@
+# Digital Queue — Phase 1
+
+One facility, date-only bookings, SQL Server, .NET 10. The console uses HTTP only.
+
+```text
+DigitalQueue.slnx
+DigitalQueue/                Controllers, Services/Interfaces, Services, Models, Program, settings
+  references                 DigitalQueue.Data + DigitalQueue.Common
+DigitalQueue.Data/           Entities, Configurations, Repositories/Interfaces, Repositories,
+                             DigitalQueueDbContext, Migrations
+  references                 DigitalQueue.Common
+DigitalQueue.Common/         Enums (UserRole, TokenStatus)
+DigitalQueue.ConsoleClient/  Menus, Models, DigitalQueueApiClient, Program, settings
+  references                 no other project
+```
+
+## Local setup (PowerShell, from the repository root)
+
+Install the .NET 10 SDK and SQL Server. Use an **approved, new local development database**. This example uses the default local instance with Windows authentication. Change the instance name if needed. Do not point these commands at an existing shared database. TrustServerCertificate is for local development only.
+
+Set `ConnectionStrings:DigitalQueue` in `DigitalQueue/appsettings.json` to your SQL Server connection string. For example, use `Server=localhost;Database=DigitalQueuePhase1Dev;Integrated Security=True;TrustServerCertificate=True` for a local database with Windows authentication.
+
+Set `Jwt:Key` to a stable Base64-encoded signing key generated from at least 32 random bytes. Generate one locally with `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` in PowerShell 7. Use `Jwt:AccessTokenExpirationMinutes` to set how long newly issued tokens last (60 minutes by default). Keep credentials and signing keys out of Git.
+
+```powershell
+dotnet restore DigitalQueue.slnx
+dotnet build DigitalQueue.slnx --no-restore
+if (!(Test-Path .tools/dotnet-ef.exe)) {
+    dotnet tool install dotnet-ef --version 10.0.5 --tool-path .tools
+}
+.tools/dotnet-ef dbcontext info --project DigitalQueue.Data --startup-project DigitalQueue
+```
+
+Verify the printed server and database before applying the [initial migration](DigitalQueue.Data/Migrations/20261222130425_InitialCreate.cs). The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks schema changes. No separate SQL scripts, auto-migration or fixed credentials.
+
+Before provisioning, fill in `Admin:Email` and `Admin:Password` (10–128 characters) in `DigitalQueue/appsettings.json`.
+
+```powershell
+.tools/dotnet-ef database update --project DigitalQueue.Data --startup-project DigitalQueue
+dotnet run --project DigitalQueue --no-build -- --provision-admin
+dotnet run --project DigitalQueue --no-build
+```
+
+Provisioning is a one-time CLI operation. Clear the email and password from the settings file after the admin is created. Keep the API shell open. In a **second** terminal:
+
+```powershell
+dotnet run --project DigitalQueue.ConsoleClient --no-build
+```
+
+If you change `Urls` in the API settings, update `ApiBaseUrl` in the console client's appsettings.json to match and include the trailing `/api/`. Use HTTPS outside loopback. Changing the signing key invalidates existing JWTs. Environment variables and .NET user secrets in Development can override the API settings. Logout clears the local bearer header, and issued JWTs remain valid until they expire. Passwords are hashed with ASP.NET Core Identity.
+
+## Test the API with Swagger
+
+With the API settings filled in, start the API in Development from the repository root.
+
+```powershell
+dotnet run --project DigitalQueue
+```
+
+Open [Swagger UI](http://localhost:5099/swagger/index.html). Run `POST /api/auth/login`, copy the returned `accessToken`, and paste it into **Authorize**. Swagger adds the Bearer prefix when sending requests to protected endpoints.
+
+## Operation and decisions
+
+1. Sign in as Admin. Create an open service with a positive daily capacity, create its counters, create Staff and assign counter IDs. Assignment updates replace the list. Use 0 Sunday, 1 Monday through 6 Saturday. Changes that would invalidate issued capacity or close a booked day are rejected. Cancel eligible bookings before closing a service. Busy counters cannot be reassigned or disabled.
+2. Register customers, check availability and book today through +15 inclusive. The facility zone defaults to Asia/Kolkata (override FacilityTimeZone). Audit timestamps are UTC. Cancelled tokens free capacity but never return their number. Completed and skipped tokens consume capacity.
+3. Staff use assigned active counters. Call the lowest Waiting number today, then start and complete, or skip with a reason. Staff cancellations also require a reason. Advance bookings activate on demand on their date. No automatic no-show conversion or rollover; previous dates are not called. Already claimed work can be finished across midnight.
+4. Use queue and token pages starting at 1 (50 records each). GET /api/staff lists staff and assigned IDs for administration in addition to the documented routes. Reports accept date and optional serviceId/counterId. Staff totals cover currently assigned services. Counter filters exclude unassigned tokens; historical service follows the token.
+5. Position is one plus the lower Waiting count. Approximate minutes = customers ahead × mean of up to 20 recent positive same-service completed durations / active counters, with at least 3 samples. Null means unavailable. This assumes comparable throughput, not remaining time on busy counters or staffing levels. It is not a guarantee. Reports use start-to-completion and actual Waiting-entry-to-call times, not advance booking time.
+
+The MVC transaction filter uses SQL Server serializable isolation and a shared scoped DbContext. Assignment, account, availability, sequence, FIFO and occupancy reads stay protected through commit. Unique service/date/number, filtered active-booking and occupied-counter indexes backstop writes. History and state commit together. Duplicate writes and SQL deadlock victims return 409; refresh before retrying. No automatic replay.
+
+## SQL Server acceptance checks
+
+On a fresh approved database, verify these with separate console sessions:
+
+- Reject invalid credentials, inactive accounts, customer role escalation, other customers' history and unassigned staff actions.
+- Test yesterday, today, +15, +16, closed days and duplicate bookings. Cancel and rebook: the next number increases. Restart the API and verify persistence.
+- Race two customers for one remaining place; exactly one succeeds. Race two counters for one Waiting token, then two callers on one counter. Check one live claim, FIFO and one history event per successful transition.
+- On the booked date, refresh twice: one system activation. Reject completion before start and skip without reason. Confirm completion/skip releases the counter and terminal tokens cannot be recalled.
+- Compare report counts to issued tokens including cancellations. Check counter filters, null summaries without data, and ETA after three timed completions.
+
+## Deferred
+
+Separate Level 1 smart-rule and queue-validation enhancements, holiday exceptions and missed-day automation require a later decision. Level 2 forecasting, analytics, priority, time slots, notifications, real-time push, multiple facilities and web/mobile clients are outside this phase. The four supplied Markdown documents define this implementation; the original PDF was not in the supplied folder.
+
+Suggested commit: `Implement Phase 1 digital queue API, SQL Server persistence and console client`
+
+Suggested PR: **Digital Queue: Phase 1 core application** — Adds authenticated customer, staff and admin workflows, atomic token allocation, FIFO processing, history, baseline estimates, daily reports and the initial EF migration. Include local SQL Server acceptance results before merge.
