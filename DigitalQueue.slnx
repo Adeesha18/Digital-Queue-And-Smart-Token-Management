@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="DigitalQueue/DigitalQueue.csproj" />
+  <Project Path="DigitalQueue.Data/DigitalQueue.Data.csproj" />
+  <Project Path="DigitalQueue.Common/DigitalQueue.Common.csproj" />
+  <Project Path="DigitalQueue.ConsoleClient/DigitalQueue.ConsoleClient.csproj" />
+  <Project Path="DigitalQueue.IntegrationTests/DigitalQueue.IntegrationTests.csproj" />
+</Solution>

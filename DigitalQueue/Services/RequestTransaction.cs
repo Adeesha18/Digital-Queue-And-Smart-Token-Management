@@ -1,0 +1,32 @@
+using DigitalQueue.Data;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.EntityFrameworkCore;
+namespace DigitalQueue.Services;
+
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class SkipRequestTransactionAttribute : Attribute;
+
+// Commit before MVC writes a success response. Disposing an incomplete transaction rolls it back.
+public sealed class RequestTransaction(DigitalQueueDbContext db, IUserRepository users, RequestScope scope) : IAsyncActionFilter
+{
+    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    {
+        var http = context.HttpContext;
+        if (context.ActionDescriptor.EndpointMetadata.OfType<SkipRequestTransactionAttribute>().Any())
+        {
+            await next();
+            return;
+        }
+
+        var ct = http.RequestAborted;
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        if (http.User.Identity?.IsAuthenticated == true)
+        {
+            var user = await users.Find(scope.Id, ct);
+            Require(user is { IsActive: true } && http.User.IsInRole(user.Role.ToString()), "Account unavailable.", 401);
+        }
+        var result = await next();
+        if (result.Exception == null && !result.Canceled)
+            await transaction.CommitAsync(ct);
+    }
+}

@@ -1,0 +1,53 @@
+namespace DigitalQueue.Data.Repositories;
+
+public sealed class TokenRepository(DigitalQueueDbContext db) : ITokenRepository
+{
+    public Task<Token?> Find(long id, CancellationToken ct)
+    {
+        return db.Tokens
+            .SingleOrDefaultAsync(x => x.TokenId == id, ct);
+    }
+
+    public Task<List<Token>> Mine(long user, int page, CancellationToken ct)
+    {
+        return db.Tokens
+            .Where(x => x.UserId == user)
+            .OrderByDescending(x => x.TokenId)
+            .Skip((page - 1) * 50)
+            .Take(50)
+            .ToListAsync(ct);
+    }
+
+    public Task<List<QueueHistory>> History(long id, CancellationToken ct)
+    {
+        return db.QueueHistory
+            .Where(x => x.TokenId == id)
+            .OrderBy(x => x.ChangedAtUtc).ThenBy(x => x.HistoryId)
+            .ToListAsync(ct);
+    }
+
+    public Task<bool> Duplicate(long user, long service, DateOnly date, CancellationToken ct)
+    {
+        return db.Tokens.AnyAsync(x => x.UserId == user && x.ServiceId == service && x.BookingDate == date && x.IsActiveBooking, ct);
+    }
+
+    public async Task<int> Allocate(long service, DateOnly date, CancellationToken ct)
+    {
+        var sequence = await db.TokenSequence.FindAsync([service, date], ct);
+        if (sequence == null)
+        {
+            sequence = new TokenSequence { ServiceId = service, BookingDate = date };
+            db.TokenSequence.Add(sequence);
+        }
+        return checked(++sequence.LastTokenNumber);
+    }
+
+    public Task Save(Token token, CancellationToken ct)
+    {
+        if (token.TokenId == 0)
+            db.Tokens.Add(token);
+        return db.SaveChangesAsync(ct);
+    }
+
+
+}

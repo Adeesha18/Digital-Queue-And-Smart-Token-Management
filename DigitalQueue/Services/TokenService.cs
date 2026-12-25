@@ -1,0 +1,53 @@
+namespace DigitalQueue.Services;
+
+public sealed class TokenService(ITokenRepository tokens, IServiceManagementService services, RequestScope scope) : ITokenService
+{
+    public async Task<Ticket> Book(BookingRequest request, CancellationToken ct)
+    {
+        var date = request.BookingDate;
+        var service = request.ServiceId;
+        var availability = await services.Availability(service, date, ct);
+        Require(availability.IsOpen, "Service closed.");
+        Require(availability.Remaining > 0, "No remaining capacity.");
+        Require(!await tokens.Duplicate(scope.Id, service, date, ct), "Already booked.");
+        if (date == scope.Today)
+            await scope.Activate(service, ct);
+        var token = new Token { UserId = scope.Id, ServiceId = service, BookingDate = date, TokenNumber = await tokens.Allocate(service, date, ct), IssuedAtUtc = DateTime.UtcNow };
+        Change(token, date == scope.Today ? TokenStatus.Waiting : TokenStatus.Booked, scope.Id);
+        await tokens.Save(token, ct);
+        return Describe(token);
+    }
+
+    public async Task<Ticket[]> Mine(int? page, CancellationToken ct)
+    {
+        await scope.Activate(null, ct);
+        return (await tokens.Mine(scope.Id, PageNumber(page), ct)).Select(Describe).ToArray();
+    }
+
+    public async Task<HistoryEntry[]> History(long tokenId, CancellationToken ct)
+    {
+        await Accessible(tokenId, ct);
+        return (await tokens.History(tokenId, ct)).Select(x => new HistoryEntry(x.OldStatus, x.NewStatus, DateTime.SpecifyKind(x.ChangedAtUtc, DateTimeKind.Utc), x.ActorType, x.CounterId, x.Reason)).ToArray();
+    }
+
+    public async Task<Ticket> Cancel(long tokenId, ReasonRequest? request, CancellationToken ct)
+    {
+        var token = await Accessible(tokenId, ct);
+        Require(scope.Customer || !string.IsNullOrWhiteSpace(request?.Reason), "A cancellation reason is required.", 400);
+        Require(token.Status is TokenStatus.Booked or TokenStatus.Waiting, "Token cannot be cancelled.");
+        Change(token, TokenStatus.Cancelled, scope.Id, request?.Reason);
+        await tokens.Save(token, ct);
+        return Describe(token);
+    }
+
+    private async Task<Token> Accessible(long id, CancellationToken ct)
+    {
+        var t = Found(await tokens.Find(id, ct));
+        if (scope.Customer)
+            Allowed(t.UserId == scope.Id);
+        await scope.CheckAccess(t.ServiceId, null, ct);
+        if (t.BookingDate == scope.Today)
+            await scope.Activate(t.ServiceId, ct);
+        return t;
+    }
+}

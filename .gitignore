@@ -1,0 +1,11 @@
+bin/
+obj/
+.tools/
+.vs/
+*.user
+.env
+
+.agents/skills/ai-code-review/SKILL.md
+.agents/skills/digital-queue-pr-review/SKILL.md
+.github/copilot-instructions.md
+*.log
