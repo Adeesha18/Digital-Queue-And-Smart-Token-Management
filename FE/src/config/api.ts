@@ -1,4 +1,4 @@
-﻿export type Session = {
+export type Session = {
   role: "Customer" | "Admin" | "Staff";
   accessToken: string;
 };
@@ -10,6 +10,10 @@ export type Service = {
   isActive: boolean;
 };
 export type Ticket = {
+  providerId: number | null;
+  patientName: string | null;
+  providerName: string | null;
+  appointmentTime: string | null;
   tokenId: number;
   serviceId: number;
   bookingDate: string;
@@ -18,6 +22,7 @@ export type Ticket = {
   counterId: number | null;
 };
 export type Counter = {
+  slots?: string[];
   counterId: number;
   name: string;
   serviceId: number;

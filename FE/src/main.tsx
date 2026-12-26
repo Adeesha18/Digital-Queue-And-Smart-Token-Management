@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
@@ -16,6 +16,7 @@ import "./style.css";
 
 function App() {
   const [session, setSession] = useState<Session>();
+  const [provider, setProvider] = useState(false);
   const [signup, setSignup] = useState(false);
   const [visible, show] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +38,14 @@ function App() {
         });
         setSignup(false);
       }
-      setSession(await request<Session>("auth/login", undefined, credentials));
+      const account = await request<Session>(
+        "auth/login",
+        undefined,
+        credentials,
+      );
+      if (provider && account.role === "Customer")
+        throw new Error("Use patient sign in for this account.");
+      setSession(account);
       show(false);
     } catch (e) {
       setError((e as Error).message);
@@ -94,7 +102,31 @@ function App() {
       </aside>
       <section>
         <form onSubmit={submit}>
-          <h2>{signup ? "Create account" : "Welcome back"}</h2>
+          <nav className="portal" aria-label="Sign in portal">
+            {["Patient", "Provider / Admin"].map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                disabled={busy}
+                aria-pressed={provider === !!i}
+                onClick={() => {
+                  setProvider(!!i);
+                  setSignup(false);
+                  setError("");
+                  show(false);
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </nav>
+          <h2>
+            {provider
+              ? "Staff sign in"
+              : signup
+                ? "Create account"
+                : "Welcome back"}
+          </h2>
           <p>
             {signup
               ? "Register to book your first token."
@@ -157,21 +189,23 @@ function App() {
             {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
             <ArrowRight />
           </button>
-          <footer>
-            {signup ? "Already have an account?" : "Don’t have an account?"}{" "}
-            <button
-              disabled={busy}
-              type="button"
-              className="link"
-              onClick={() => {
-                setSignup(!signup);
-                setError("");
-                show(false);
-              }}
-            >
-              {signup ? "Sign in" : "Create account"}
-            </button>
-          </footer>
+          {!provider && (
+            <footer>
+              {signup ? "Already have an account?" : "Don’t have an account?"}{" "}
+              <button
+                disabled={busy}
+                type="button"
+                className="link"
+                onClick={() => {
+                  setSignup(!signup);
+                  setError("");
+                  show(false);
+                }}
+              >
+                {signup ? "Sign in" : "Create account"}
+              </button>
+            </footer>
+          )}
         </form>
       </section>
     </div>
