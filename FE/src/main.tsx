@@ -1,0 +1,180 @@
+﻿import { useState, type FormEvent } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowRight,
+  Ticket,
+  Mail,
+  LockKeyhole,
+  Eye,
+  EyeOff,
+  UserRound,
+  Sparkle,
+} from "lucide-react";
+import { request, type Session } from "./config/api";
+import Dashboard from "./modules/queue/Dashboard";
+import "./style.css";
+
+function App() {
+  const [session, setSession] = useState<Session>();
+  const [signup, setSignup] = useState(false);
+  const [visible, show] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const credentials = {
+      email: String(fields.get("email")).trim(),
+      password: fields.get("password"),
+    };
+    setBusy(true);
+    setError("");
+    try {
+      if (signup) {
+        await request("auth/register", undefined, {
+          ...credentials,
+          name: fields.get("name"),
+        });
+        setSignup(false);
+      }
+      setSession(await request<Session>("auth/login", undefined, credentials));
+      show(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const brand = (
+    <strong className="brand">
+      <i>
+        <Ticket />
+      </i>
+      Digital Queue
+    </strong>
+  );
+  if (session)
+    return (
+      <main>
+        <header>
+          {brand}
+          <button className="link" onClick={() => setSession(undefined)}>
+            Sign out
+          </button>
+        </header>
+        <Dashboard session={session} />
+      </main>
+    );
+  return (
+    <div className="split">
+      <aside>
+        {brand}
+        <div className="hero">
+          <h1>
+            Skip the line.
+            <br />
+            <em>Keep your time.</em>
+          </h1>
+          <p>
+            Book a token and track your place in the queue
+            <br className="wide" /> from wherever you are.
+          </p>
+          <div className="art" aria-hidden="true">
+            <Sparkle className="star" />
+            <Sparkle className="small" />
+            <div className="paper">
+              <div>
+                <b>QUEUE TOKEN</b>
+                <strong>A-042</strong>
+              </div>
+              <span />
+            </div>
+          </div>
+        </div>
+      </aside>
+      <section>
+        <form onSubmit={submit}>
+          <h2>{signup ? "Create account" : "Welcome back"}</h2>
+          <p>
+            {signup
+              ? "Register to book your first token."
+              : "Sign in to your Digital Queue account."}
+          </p>
+          {signup && (
+            <label>
+              Full name
+              <div>
+                <UserRound />
+                <input
+                  name="name"
+                  required
+                  maxLength={150}
+                  placeholder="Your full name"
+                />
+              </div>
+            </label>
+          )}
+          <label>
+            Email address
+            <div>
+              <Mail />
+              <input
+                type="email"
+                name="email"
+                autoComplete="email"
+                required
+                placeholder="you@example.com"
+              />
+            </div>
+          </label>
+          <label>
+            Password
+            <div>
+              <LockKeyhole />
+              <input
+                name="password"
+                required
+                type={visible ? "text" : "password"}
+                autoComplete={signup ? "new-password" : "current-password"}
+                minLength={signup ? 10 : 1}
+                maxLength={128}
+                placeholder={
+                  signup ? "At least 10 characters" : "Enter your password"
+                }
+              />
+              <button
+                type="button"
+                className="link"
+                aria-label={visible ? "Hide password" : "Show password"}
+                onClick={() => show(!visible)}
+              >
+                {visible ? <EyeOff /> : <Eye />}
+              </button>
+            </div>
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy}>
+            {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
+            <ArrowRight />
+          </button>
+          <footer>
+            {signup ? "Already have an account?" : "Don’t have an account?"}{" "}
+            <button
+              disabled={busy}
+              type="button"
+              className="link"
+              onClick={() => {
+                setSignup(!signup);
+                setError("");
+                show(false);
+              }}
+            >
+              {signup ? "Sign in" : "Create account"}
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
