@@ -1,0 +1,4 @@
+interface:
+  display_name: "Digital Queue Frontend Review"
+  short_description: "Review React queue permissions, workflows and API contracts"
+  default_prompt: "Use $digital-queue-fe-review to review this frontend PR for Digital Queue."

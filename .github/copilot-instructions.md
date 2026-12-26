@@ -1,8 +1,10 @@
 # GitHub Copilot PR code review — Digital Queue
 
-When reviewing pull requests in this repository, apply the repository's Digital Queue PR review skill at `.agents/skills/digital-queue-pr-review/SKILL.md`. Read that skill before evaluating the diff. It contains the project-specific business invariants, roles, .NET architecture, SQL Server concurrency constraints, Clean Code/SOLID guidance, and report format.
+For FE/ changes, read and apply .agents/skills/digital-queue-fe-review/SKILL.md. For mixed changes, apply both skills and trace the API contract.
 
-For pull requests targeting `dev`:
+When reviewing backend pull requests in this repository, apply the repository's Digital Queue PR review skill at `.agents/skills/digital-queue-pr-review/SKILL.md`. Read that skill before evaluating the diff. It contains the project-specific business invariants, roles, .NET architecture, SQL Server concurrency constraints, Clean Code/SOLID guidance, and report format.
+
+For backend pull requests on any target branch:
 - Review the actual merge-base diff and surrounding code, not just filenames or a successful build.
 - Prioritize authorization/ownership, service and staff-counter scope, booking limits, unique token sequences, FIFO ordering, competing calls, atomic transitions and audit history, migration safety, API-to-console compatibility, and regressions.
 - Report only concrete, introduced, verifiable problems. Include severity (Critical/High/Medium/Low), the changed file and exact line, trigger, impact, and smallest corrective action. Do not fabricate line numbers or test results.

@@ -41,7 +41,7 @@ One facility offers several services, each with a weekly schedule, daily token c
 ### Scope and source interpretation
 
 - The attached Digital_Queue_and_Smart_Token_Management.pdf covers the product and roles on pp. 1-3, flows on pp. 4-5, and core modules and illustrative HTTP examples on pp. 6-10. The database and scope notes on pp. 13-14 provide context. The PDF is external; this guide does not require a machine-specific path.
-- For Phase 1 use the approved PHASE_1_IMPLEMENTATION_PROMPT.md, PROJECT_ARCHITECTURE.md, DATABASE_STRUCTURE.md and CODE_FLOW.md when supplied. Check the PR's actual requirements and [repository guide](../../../README.md). The approved design splits the PDF's Service Provider into Admin and Staff and adds explicit staff-counter assignments.
+- For Phase 1 use the approved PHASE_1_IMPLEMENTATION_PROMPT.md, PROJECT_ARCHITECTURE.md, DATABASE_STRUCTURE.md and CODE_FLOW.md when supplied. Check the PR's actual requirements and [repository guide](../../../BE/README.md). The approved design splits the PDF's Service Provider into Admin and Staff and adds explicit staff-counter assignments.
 - The Level 1 heading begins on p. 11; Level 2 starts on p. 12. Keep core authorization, integrity, FIFO and validation checks even where repeated later. Do not demand separate enhancement work, the Level 2 busy-counter formula, trend analytics, automatic no-show handling, priority, time slots, multiple facilities, push notifications or a web UI.
 - Compare behavior, not illustrative JSON spelling. For example, numeric openDays instead of operatingDays strings, nested tracking data, status counts in a dictionary and occupancy derived from the current token are not defects by themselves. Verify compatibility with actual consumers and documented commitments.
 
@@ -49,7 +49,7 @@ One facility offers several services, each with a weekly schedule, daily token c
 
 ### Architecture
 
-The .NET 10 [solution](../../../DigitalQueue.slnx) contains four projects. Arrows below are dependencies, not additional application layers.
+The .NET 10 [solution](../../../BE/DigitalQueue.slnx) contains four projects. Arrows below are dependencies, not additional application layers.
 
 ~~~text
 DigitalQueue.ConsoleClient  -- HTTP REST / JSON + bearer JWT -->  DigitalQueue
@@ -60,16 +60,16 @@ DigitalQueue.Data           -- EF Core 10 Code First --> Microsoft SQL Server
 
 | Project | Responsibilities and review entry points |
 | --- | --- |
-| [DigitalQueue.ConsoleClient](../../../DigitalQueue.ConsoleClient/) | Role menus collect input. [DigitalQueueApiClient](../../../DigitalQueue.ConsoleClient/DigitalQueueApiClient.cs) owns HTTP, JSON, bearer state and errors. No references to API, EF or Data. |
-| [DigitalQueue](../../../DigitalQueue/) | ASP.NET Core controllers bind feature DTOs and enforce route roles. Services implement use cases. [Program.cs](../../../DigitalQueue/Program.cs) wires DI, JWT validation, MVC filters, exception handling and first-admin CLI mode. |
-| [DigitalQueue.Data](../../../DigitalQueue.Data/) | Repository interfaces and implementations query and persist through one scoped [DbContext](../../../DigitalQueue.Data/DigitalQueueDbContext.cs). Entity configurations define SQL mappings; generated migrations and snapshot track schema evolution. |
-| [DigitalQueue.Common](../../../DigitalQueue.Common/) | Shared UserRole and TokenStatus enums. Check API JSON, persisted names, check constraints, filters and existing rows together when values change. |
+| [DigitalQueue.ConsoleClient](../../../BE/DigitalQueue.ConsoleClient/) | Role menus collect input. [DigitalQueueApiClient](../../../BE/DigitalQueue.ConsoleClient/DigitalQueueApiClient.cs) owns HTTP, JSON, bearer state and errors. No references to API, EF or Data. |
+| [DigitalQueue](../../../BE/DigitalQueue/) | ASP.NET Core controllers bind feature DTOs and enforce route roles. Services implement use cases. [Program.cs](../../../BE/DigitalQueue/Program.cs) wires DI, JWT validation, MVC filters, exception handling and first-admin CLI mode. |
+| [DigitalQueue.Data](../../../BE/DigitalQueue.Data/) | Repository interfaces and implementations query and persist through one scoped [DbContext](../../../BE/DigitalQueue.Data/DigitalQueueDbContext.cs). Entity configurations define SQL mappings; generated migrations and snapshot track schema evolution. |
+| [DigitalQueue.Common](../../../BE/DigitalQueue.Common/) | Shared UserRole and TokenStatus enums. Check API JSON, persisted names, check constraints, filters and existing rows together when values change. |
 
 #### Request and transaction flow
 
-1. Trace menu input through the API client to the exact route, HTTP method and request DTO. Compare [client contracts](../../../DigitalQueue.ConsoleClient/Models/) and [server contracts](../../../DigitalQueue/Models/).
-2. Follow JWT authentication, role authorization, model validation and [RequestTransaction](../../../DigitalQueue/Services/RequestTransaction.cs). The current MVC filter opens a serializable transaction and checks the current account. A new endpoint outside MVC or a direct service call may bypass this protection.
-3. Trace controller -> service interface -> service -> repository interface -> EF query -> SQL constraint. Check [Rules and RequestScope](../../../DigitalQueue/Services/Rules.cs) for facility time, assignment checks, activation and history updates. Some reads can activate bookings; do not assume GET is side-effect free.
+1. Trace menu input through the API client to the exact route, HTTP method and request DTO. Compare [client contracts](../../../BE/DigitalQueue.ConsoleClient/Models/) and [server contracts](../../../BE/DigitalQueue/Models/).
+2. Follow JWT authentication, role authorization, model validation and [RequestTransaction](../../../BE/DigitalQueue/Services/RequestTransaction.cs). The current MVC filter opens a serializable transaction and checks the current account. A new endpoint outside MVC or a direct service call may bypass this protection.
+3. Trace controller -> service interface -> service -> repository interface -> EF query -> SQL constraint. Check [Rules and RequestScope](../../../BE/DigitalQueue/Services/Rules.cs) for facility time, assignment checks, activation and history updates. Some reads can activate bookings; do not assume GET is side-effect free.
 4. Follow SaveChanges through final commit, response serialization and console display. An intermediate save is not a commit. Check exceptions, cancellation, handled failures and non-success action results separately. A returned error result is not necessarily an exception.
 5. Check dependency lifetimes and registration. A second context, singleton holding scoped state or parallel operations on one context can break the transaction or mix users. Report architecture issues only when they cause a concrete defect.
 
@@ -159,7 +159,7 @@ Example: instead of "violates DRY and SRP", explain that changing only Status to
 
 ## Validation evidence
 
-Use existing safe checks appropriate to the change. Inspect unfamiliar build hooks before execution. From the repository root, a restored solution can be checked with:
+Use existing safe checks appropriate to the change. Inspect unfamiliar build hooks before execution. From the BE directory, a restored solution can be checked with:
 
 ~~~powershell
 dotnet build DigitalQueue.slnx --no-restore

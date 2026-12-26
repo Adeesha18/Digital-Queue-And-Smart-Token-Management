@@ -3,13 +3,16 @@ name: SQL Server integration tests
 on:
   pull_request:
   push:
-    branches: [dev, main]
+    branches: [dev, main, master, BE/main, FE/main]
 
 permissions:
   contents: read
 
 jobs:
   integration:
+    defaults:
+      run:
+        working-directory: BE
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
