@@ -13,11 +13,11 @@ public sealed class ServicesController(IServiceManagementService service, ICount
     {
         var availability = await service.Availability(serviceId, date, ct);
         var desks = await counters.List(serviceId, null, ct);
-        var reserved = (await tokens.Reserved(serviceId, date, ct)).ToHashSet();
-        var slots = scope.Slots(date).ToArray();
+        var slots = availability.IsOpen && availability.Remaining > 0 ? scope.Slots(date).ToArray() : [];
+        var reserved = slots.Length > 0 ? (await tokens.Reserved(serviceId, date, ct)).ToHashSet() : [];
         return Ok(new
         {
-            scope.Today, availability.Remaining,
+            scope.Today, availability.Remaining, availability.IsOpen,
             Providers = desks.Where(c => c.IsActive).Select(c => new
             {
                 c.CounterId, c.Name,

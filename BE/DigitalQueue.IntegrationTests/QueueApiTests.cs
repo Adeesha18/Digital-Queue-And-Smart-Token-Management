@@ -364,6 +364,83 @@ public sealed class QueueApiTests
         Assert.AreEqual(secondCounter.CounterId, (await db.Tokens.SingleAsync(t => t.TokenNumber == 2)).CounterId);
     }
 
+    [TestMethod]
+    [DataRow(-7)]
+    [DataRow(7)]
+    public async Task ProviderReservationDoesNotPreventStaffDeactivation(int daysFromToday)
+    {
+        await Seed(5, 1);
+        await using var db = new DigitalQueueDbContext(dbOptions);
+        var token = await db.Tokens.SingleAsync();
+        token.BookingDate = date.AddDays(daysFromToday);
+        token.ProviderId = firstCounter.CounterId;
+        token.AppointmentTime = new TimeOnly(10, 0);
+        var admin = Account("ADMIN", UserRole.Admin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Patch, $"api/staff/{staff.UserId}/status")
+        {
+            Content = JsonContent.Create(new { IsActive = false })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await SignIn(admin));
+        using var response = await client.SendAsync(request);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.IsFalse(await db.Users.Where(u => u.UserId == staff.UserId).Select(u => u.IsActive).SingleAsync());
+    }
+
+    [TestMethod]
+    public async Task SharedQueuePositionIncludesEarlierReservationsAtBothCounters()
+    {
+        await Seed(5, 2);
+        await using var db = new DigitalQueueDbContext(dbOptions);
+        var earlier = await db.Tokens.OrderBy(t => t.TokenNumber).ToArrayAsync();
+        earlier[0].ProviderId = firstCounter.CounterId;
+        earlier[1].ProviderId = secondCounter.CounterId;
+        earlier[0].AppointmentTime = earlier[1].AppointmentTime = new TimeOnly(10, 0);
+        var sharedCustomer = Account("SHARED", UserRole.Customer);
+        var shared = new Token { User = sharedCustomer, ServiceId = service.ServiceId, BookingDate = date, TokenNumber = 3, IssuedAtUtc = DateTime.UtcNow };
+        db.Users.Add(sharedCustomer);
+        await db.SaveChangesAsync();
+        Rules.Change(shared, TokenStatus.Waiting, sharedCustomer.UserId);
+        db.Tokens.Add(shared);
+        await db.SaveChangesAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/tokens/{shared.TokenId}/position");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await SignIn(sharedCustomer));
+        using var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var position = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.AreEqual(3, position.GetProperty("position").GetInt32());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ProviderCatalogOmitsSlotsWhenServiceIsClosedOrFull(bool isOpen)
+    {
+        await Seed(1, 0);
+        var bookingDate = date.AddDays(isOpen ? 7 : 1);
+        var bearer = await SignIn(firstCustomer);
+        if (isOpen)
+        {
+            using var booked = await Post("api/tokens", bearer, new { service.ServiceId, BookingDate = bookingDate });
+            booked.EnsureSuccessStatusCode();
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/services/{service.ServiceId}/providers?date={bookingDate:yyyy-MM-dd}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        using var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var catalog = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.AreEqual(isOpen, catalog.GetProperty("isOpen").GetBoolean());
+        Assert.AreEqual(0, catalog.GetProperty("remaining").GetInt32());
+        var providers = catalog.GetProperty("providers");
+        Assert.AreEqual(2, providers.GetArrayLength());
+        foreach (var provider in providers.EnumerateArray())
+            Assert.AreEqual(0, provider.GetProperty("slots").GetArrayLength());
+    }
+
     private async Task Seed(int capacity, int waiting)
     {
         await using var db = new DigitalQueueDbContext(dbOptions);
