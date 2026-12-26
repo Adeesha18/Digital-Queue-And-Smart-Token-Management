@@ -1,6 +1,6 @@
 ---
 name: digital-queue-pr-review
-description: Review pull requests only in Digital Queue and Smart Token Management. Check Clean Code, SOLID, .NET 10 architecture, API and console compatibility, EF Core SQL Server migrations, authorization, FIFO concurrency, token lifecycle, reports and regression tests. Read-only; not for implementation or fixes.
+description: Review pull requests only in Digital Queue and Smart Token Management. Check Clean Code, SOLID, .NET 10 architecture, API and console compatibility, EF Core SQL Server migrations, authorization, provider appointments, staff assignments, FIFO concurrency, token lifecycle, reports and regression tests. Read-only; not for implementation or fixes.
 ---
 
 # Digital Queue and Smart Token Management PR Review
@@ -29,27 +29,27 @@ Review only. Do not edit files, apply migrations, provision accounts, change liv
 
 ## Project overview
 
-One facility offers several services, each with a weekly schedule, daily token capacity and potentially multiple counters. A customer books a date, not a time slot. The token is both the booking and the queue record. The application must keep the order fair across counters, protect customer data and leave an auditable record even after cancellation, skipping or reassignment.
+One facility offers several services, each with a weekly schedule, daily token capacity and potentially multiple counters. Customers book either a shared date-only token or a named provider and preferred arrival time. The token is both the booking and the queue record. The application must keep the order fair across counters, protect customer data and leave an auditable record even after cancellation, skipping or reassignment.
 
 | Actor | Intended access | Boundary to challenge |
 | --- | --- | --- |
 | Anonymous | Register a Customer or sign in | No role choice, provisioning, queue data or privileged writes |
 | Customer | Active services, availability, booking, own status, cancellation and history | Another customer's ID, unrestricted queue or facility report |
 | Staff | Assigned counters, service queues including future bookings, history, eligible cancellation and scoped reports | A different service, inactive assignment, or another counter on the same service for processing |
-| Admin | Staff, schedules, limits, counters, assignments, facility queues, history and reports | Admin access does not implicitly grant Staff processing or Customer booking |
+| Admin | Staff, schedules, limits, counters, assignments, facility queues, history and reports | Admin can operate queues and book under their own identity; do not allow impersonation or grant management rights to Staff |
 
 ### Scope and source interpretation
 
 - The attached Digital_Queue_and_Smart_Token_Management.pdf covers the product and roles on pp. 1-3, flows on pp. 4-5, and core modules and illustrative HTTP examples on pp. 6-10. The database and scope notes on pp. 13-14 provide context. The PDF is external; this guide does not require a machine-specific path.
 - For Phase 1 use the approved PHASE_1_IMPLEMENTATION_PROMPT.md, PROJECT_ARCHITECTURE.md, DATABASE_STRUCTURE.md and CODE_FLOW.md when supplied. Check the PR's actual requirements and [repository guide](../../../BE/README.md). The approved design splits the PDF's Service Provider into Admin and Staff and adds explicit staff-counter assignments.
-- The Level 1 heading begins on p. 11; Level 2 starts on p. 12. Keep core authorization, integrity, FIFO and validation checks even where repeated later. Do not demand separate enhancement work, the Level 2 busy-counter formula, trend analytics, automatic no-show handling, priority, time slots, multiple facilities, push notifications or a web UI.
+- The Level 1 heading begins on p. 11; Level 2 starts on p. 12. Keep core authorization, integrity, FIFO and validation checks even where repeated later. Do not demand separate enhancement work, the Level 2 busy-counter formula, trend analytics, automatic no-show handling, priority, multiple facilities or push notifications. Review existing appointment and web workflows when affected.
 - Compare behavior, not illustrative JSON spelling. For example, numeric openDays instead of operatingDays strings, nested tracking data, status counts in a dictionary and occupancy derived from the current token are not defects by themselves. Verify compatibility with actual consumers and documented commitments.
 
 ## Project rules to enforce
 
 ### Architecture
 
-The .NET 10 [solution](../../../BE/DigitalQueue.slnx) contains four projects. Arrows below are dependencies, not additional application layers.
+The .NET 10 [solution](../../../BE/DigitalQueue.slnx) contains four application projects and DigitalQueue.IntegrationTests. Arrows below are dependencies, not additional application layers.
 
 ~~~text
 DigitalQueue.ConsoleClient  -- HTTP REST / JSON + bearer JWT -->  DigitalQueue
@@ -69,21 +69,22 @@ DigitalQueue.Data           -- EF Core 10 Code First --> Microsoft SQL Server
 
 1. Trace menu input through the API client to the exact route, HTTP method and request DTO. Compare [client contracts](../../../BE/DigitalQueue.ConsoleClient/Models/) and [server contracts](../../../BE/DigitalQueue/Models/).
 2. Follow JWT authentication, role authorization, model validation and [RequestTransaction](../../../BE/DigitalQueue/Services/RequestTransaction.cs). The current MVC filter opens a serializable transaction and checks the current account. A new endpoint outside MVC or a direct service call may bypass this protection.
-3. Trace controller -> service interface -> service -> repository interface -> EF query -> SQL constraint. Check [Rules and RequestScope](../../../BE/DigitalQueue/Services/Rules.cs) for facility time, assignment checks, activation and history updates. Some reads can activate bookings; do not assume GET is side-effect free.
+3. Trace controller -> service interface -> service -> repository interface -> EF query -> SQL constraint. Check [Rules](../../../BE/DigitalQueue/Services/Rules.cs) and [RequestScope](../../../BE/DigitalQueue/Services/RequestScope.cs) for facility time, assignment checks, activation and history updates. Some reads can activate bookings; do not assume GET is side-effect free.
 4. Follow SaveChanges through final commit, response serialization and console display. An intermediate save is not a commit. Check exceptions, cancellation, handled failures and non-success action results separately. A returned error result is not necessarily an exception.
 5. Check dependency lifetimes and registration. A second context, singleton holding scoped state or parallel operations on one context can break the transaction or mix users. Report architecture issues only when they cause a concrete defect.
 
-#### Data model: eight entities
+#### Data model: nine entities
 
 | Table | Relationship and integrity checks |
 | --- | --- |
 | Users | Unique normalized email, password hash, role and activity. Customer owns tokens; actor and owner are distinct. |
+| ServiceProviders | Facility identity for services and users; not the counter selected for an appointment. |
 | Services | Positive daily limit, active state, many schedule rows, counters, sequences and tokens. |
 | ServiceSchedule | One row per service and weekday; Sunday 0 through Saturday 6. Closed or missing rows are not bookable. |
 | Counters | One current service. Derive occupancy from live tokens, not a separately mutable busy flag. |
 | StaffCounterAssignments | Composite staff/counter key, active flag and assignment timestamp. A user FK alone does not prove Staff role. |
 | TokenSequence | Composite service/date key, nonnegative last number. Concurrent first use must not create two sequences. |
-| Tokens | Owner, original service, local date, positive number, status, nullable counter and UTC timestamps. Preserve historical links. |
+| Tokens | Owner, original service, local date, positive number, status, optional ProviderId and AppointmentTime, serving CounterId and UTC timestamps. Preserve historical links. |
 | QueueHistory | Append-only creation and transition records. Old/new status, actor, counter, time and reason; stable ordering by ChangedAtUtc then HistoryId. |
 
 #### Locate the affected code
@@ -102,15 +103,23 @@ Routes below are relative to /api. Check the controller attributes and feature D
 
 - Customer can book only if active and authorized, service schedule permits the facility-local date, booking falls within allowed horizon, and service/date capacity is available. Multiple counters do not multiply capacity.
 - Token numbers are positive, sequential for a given service and local date; consumed numbers must not be reissued. Prevent duplicate sequence initialization in concurrent transactions.
-- Queue order must be stable per service/date by token number, with simultaneous staff calls serialized so a token cannot be claimed twice.
-- At most one Called token occupies a given counter. Completing, skipping, cancelling or moving the token must release the counter atomically and append history.
+- Queue order must be stable among eligible waiting tokens per service/date by token number, with simultaneous staff calls serialized so a token cannot be claimed twice.
+- At most one Called or InService token occupies a counter. Starting service retains occupancy. Completion or skipping releases it atomically with history; only Booked or Waiting tokens may be cancelled.
 - Historical rows survive changes to service assignment, active state, cancellation, or staff assignment. Never repurpose a token as a booking for a different service/date.
 - Staff processing is restricted to an active assignment for the *specific* counter, not any counter offering the same service.
 - Every state transition must be validated and recorded atomically, with original actor, old/new state, timestamp and reason. Failed requests must not partially write.
 
+### Provider appointments and staff assignments
+
+- Trace the provider catalog through booking, queue, tracking and reports. ProviderId identifies a counter for the selected service, not the facility or staff user. CounterId records the actual serving counter. Preserve legacy date-only requests with both appointment fields absent; reject partial pairs, inactive or unrelated counters, past times and slots outside the facility-local schedule.
+- Check service capacity and per-customer duplicate limits across both booking modes. Race two customers for the same provider/date/time: only one active booking may commit. Verify the SQL Server filtered unique index, conflict response, cancellation releasing the slot and preservation of history. Different providers may offer the same time.
+- Call-next selects the lowest waiting token number for today shared with all counters or reserved for the caller's counter. A preferred time does not reorder FIFO. Example: if #1 belongs to A and #2 is shared, B may call #2 but never #1. Compare position calculations for shared versus reserved tokens, including inactive counters.
+- Verify staff scope before pagination and aggregation, including patient names, history, cancellation and reports. Recheck active assignments on every operation. Admin-only staff and counter writes must reject self-assignment by Staff. PUT /api/staff/{staffId}/counters replaces the complete set; validate all IDs before changing any assignment. An empty list clears access.
+- Exercise withdrawal or deactivation during a busy counter operation. Separately check that disabling or moving a counter cannot strand current or future active appointments. Do not confuse a reservation with active counter occupancy.
+
 ### State transitions and ownership
 
-Check the actual TokenStatus enum and transition logic. Verify legal edges, disallowed repeats and non-owner actions. A customer must not cancel another customer's token; admin powers must not silently allow queue processing reserved to Staff. Ensure status changes update the assigned counter, history, ownership and occupancy consistently. The surrounding repo is the source of truth if routes/enums have changed.
+Check the actual TokenStatus enum and transition logic. Verify legal edges, disallowed repeats and non-owner actions. A customer must not cancel another customer's token; Admin and assigned Staff can operate queues. Check Called -> InService -> Completed and Called -> Skipped, including the required skip reason and cancellation reasons for non-owners. Ensure status changes update the assigned counter, history, ownership and occupancy consistently. The surrounding repo is the source of truth if routes/enums have changed.
 
 ### Concurrency and SQL Server
 
@@ -184,7 +193,7 @@ Do not turn checklist items into findings without a reachable example. Combine s
 
 ## Review procedure
 
-Follow [Before reviewing](#before-reviewing) and the [review order](#review-order). Apply the [project rules](#project-rules-to-enforce), [edge cases](#edge-case-checks-by-feature) and [Clean Code and SOLID checks](#clean-code-and-solid-review) relevant to the diff. Use the review areas below as a final cross-check, then return the [report](#report-format).
+Follow [Before reviewing](#before-reviewing) and the [review order](#review-order). Apply the [project rules](#project-rules-to-enforce), [edge cases](#tests-and-edge-cases) and [Clean Code and SOLID checks](#clean-code-and-solid-review) relevant to the diff. Use the review areas below as a final cross-check, then return the [report](#report-format).
 
 ### Review areas
 

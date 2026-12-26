@@ -1,6 +1,6 @@
 ---
 name: digital-queue-fe-review
-description: Review Digital Queue FE React, TypeScript, Vite and API integration changes in pull requests. Use for frontend or cross-stack reviews, not implementation or backend-only changes.
+description: Review Digital Queue FE React, TypeScript, Vite, provider appointments, admin staff/counter management and API integration changes in pull requests. Use for frontend or cross-stack reviews, not implementation or backend-only changes.
 ---
 
 # Digital Queue frontend review
@@ -15,6 +15,17 @@ Read the merge-base diff against the actual PR target, then inspect the affected
 - Trace customer booking, tracking and cancellation against owned tokens. Verify date-only values, facility timezone boundaries, capacity conflicts, FIFO call-next and valid Called / InService transitions. Confirm reasons are sent where required.
 - Compare HTTP methods, routes, JSON names, nullable fields, enum values and validation errors with BE. Check that tokens and secrets stay out of logs, URLs, committed env files and client bundles.
 - Check keyboard and mobile use, accessible names, focus, loading, empty and error states. Flag React effect dependencies, state coupling or repeated network work only with a concrete failure or measurable cost.
+
+## Admin workflows
+
+- When management changes, trace Services -> Counters -> Staff. Check permissions for each tab and action, including creation, deactivation and reactivation. Staff may select assigned counters, not grant themselves access. Verify server enforcement separately.
+- Check service selection, counter creation against an active service, staff creation, status PATCH requests and refresh after success. Never expose passwords in logs or retain them after success. For busy counters or upcoming appointments, show the API error without reporting success or losing edits.
+- PUT /api/staff/{staffId}/counters replaces all assignments. Load the complete selection across services before enabling save. If A is assigned and the admin adds B, send both IDs, not just B. Check partial load failures, disabled checkboxes omitted by FormData, intentional clearing with an empty array and switching staff during a request. Do not silently drop hidden assignments.
+
+## Appointments and live queues
+
+- Check GET /api/services/{serviceId}/providers?date=... against the selected service and facility date. Changing date, service or provider must invalidate incompatible selections. A named provider sends both providerId (counter ID) and appointmentTime; shared FIFO sends neither. Verify slot conflicts, closed days, exhausted capacity and cancellation refresh.
+- Verify that a reserved token cannot be called at another counter. Keep the requested provider distinct from the serving counter. Check that tracking and dashboard polling stop on logout or unmount, ignore stale results and do not reset edits. Distinguish page filters from report totals and never present a preferred arrival time as a guaranteed call time.
 
 ## Evidence
 
