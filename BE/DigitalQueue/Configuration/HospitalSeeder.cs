@@ -104,6 +104,26 @@ internal static class HospitalSeeder
         }
 
         await db.SaveChangesAsync(ct);
+        var staff = await db.Users.Where(u => u.ServiceProviderId == hospital.ServiceProviderId
+            && u.Role == UserRole.Staff && u.IsActive).OrderBy(u => u.UserId).ToListAsync(ct);
+        var departments = await db.Services.Where(s => s.ServiceProviderId == hospital.ServiceProviderId)
+            .OrderBy(s => s.Code).ToListAsync(ct);
+        for (var i = 0; i < departments.Count && staff.Count > 0; i++)
+        {
+            var department = departments[i];
+            if (!Services.Any(s => s.Code == department.Code) ||
+                await db.Counters.AnyAsync(c => c.ServiceId == department.ServiceId, ct))
+                continue;
+            foreach (var person in staff.Skip(i % staff.Count).Concat(staff).Take(Math.Min(2, staff.Count)))
+            {
+                db.Counters.Add(new Counter
+                {
+                    Service = department, Name = person.Name, IsActive = true,
+                    Assignments = [new() { Staff = person, IsActive = true, AssignedAtUtc = DateTime.UtcNow }]
+                });
+            }
+        }
+        await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 }

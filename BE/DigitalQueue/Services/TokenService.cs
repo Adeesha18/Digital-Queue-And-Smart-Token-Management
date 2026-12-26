@@ -1,6 +1,6 @@
 namespace DigitalQueue.Services;
 
-public sealed class TokenService(ITokenRepository tokens, IServiceManagementService services, RequestScope scope) : ITokenService
+public sealed class TokenService(ITokenRepository tokens, ICounterRepository counters, IServiceManagementService services, RequestScope scope) : ITokenService
 {
     public async Task<Ticket> Book(BookingRequest request, CancellationToken ct)
     {
@@ -10,9 +10,17 @@ public sealed class TokenService(ITokenRepository tokens, IServiceManagementServ
         Require(availability.IsOpen, "Service closed.");
         Require(availability.Remaining > 0, "No remaining capacity.");
         Require(!await tokens.Duplicate(scope.Id, service, date, ct), "Already booked.");
+        Require(request.ProviderId.HasValue == request.AppointmentTime.HasValue, "Select both provider and time.", 400);
+        if (request.ProviderId is long provider)
+        {
+            var desk = Found(await counters.Find(provider, ct));
+            Require(desk.IsActive && desk.ServiceId == service, "Provider unavailable.");
+            var time = request.AppointmentTime!.Value;
+            Require(scope.Slots(date).Contains(time), "Choose a future appointment time.", 400);
+        }
         if (date == scope.Today)
             await scope.Activate(service, ct);
-        var token = new Token { UserId = scope.Id, ServiceId = service, BookingDate = date, TokenNumber = await tokens.Allocate(service, date, ct), IssuedAtUtc = DateTime.UtcNow };
+        var token = new Token { ProviderId = request.ProviderId, AppointmentTime = request.AppointmentTime, UserId = scope.Id, ServiceId = service, BookingDate = date, TokenNumber = await tokens.Allocate(service, date, ct), IssuedAtUtc = DateTime.UtcNow };
         Change(token, date == scope.Today ? TokenStatus.Waiting : TokenStatus.Booked, scope.Id);
         await tokens.Save(token, ct);
         return Describe(token);

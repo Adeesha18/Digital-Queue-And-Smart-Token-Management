@@ -52,7 +52,7 @@ public sealed class CounterRepository(DigitalQueueDbContext db) : ICounterReposi
 
     public Task<bool> Busy(long[] ids, CancellationToken ct)
     {
-        return db.Tokens.AnyAsync(x => x.OccupiesCounter && ids.Contains(x.CounterId!.Value), ct);
+        return db.Tokens.AnyAsync(x => (x.OccupiesCounter && ids.Contains(x.CounterId!.Value)) || (x.IsActiveBooking && x.ProviderId != null && ids.Contains(x.ProviderId.Value)), ct);
     }
 
     public Task UpdateAssignments(IEnumerable<StaffCounterAssignment> added, CancellationToken ct)

@@ -324,6 +324,46 @@ public sealed class QueueApiTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
+    [TestMethod]
+    public async Task AppointmentReservesOnlyTheSelectedProviderAndTime()
+    {
+        await Seed(5, 0);
+        var first = await SignIn(firstCustomer);
+        var second = await SignIn(secondCustomer);
+        var booking = new { service.ServiceId, BookingDate = date.AddDays(7), ProviderId = firstCounter.CounterId, AppointmentTime = "10:00:00" };
+        using var booked = await Post("api/tokens", first, booking);
+        booked.EnsureSuccessStatusCode();
+        using var catalog = new HttpRequestMessage(HttpMethod.Get, $"api/services/{service.ServiceId}/providers?date={booking.BookingDate:yyyy-MM-dd}");
+        catalog.Headers.Authorization = new AuthenticationHeaderValue("Bearer", second);
+        using var response = await client.SendAsync(catalog);
+        response.EnsureSuccessStatusCode();
+        var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var provider = json.GetProperty("providers").EnumerateArray()
+            .Single(p => p.GetProperty("counterId").GetInt64() == firstCounter.CounterId);
+        Assert.IsFalse(provider.GetProperty("slots").EnumerateArray().Any(s => s.GetString() == booking.AppointmentTime));
+        using var conflict = await Post("api/tokens", second, booking);
+        Assert.AreEqual(HttpStatusCode.Conflict, conflict.StatusCode);
+        using var other = await Post("api/tokens", second, booking with { ProviderId = secondCounter.CounterId });
+        other.EnsureSuccessStatusCode();
+    }
+
+    [TestMethod]
+    public async Task CallNextRespectsProviderAndSharedQueue()
+    {
+        await Seed(5, 2);
+        await using var db = new DigitalQueueDbContext(dbOptions);
+        var reserved = await db.Tokens.SingleAsync(t => t.TokenNumber == 1);
+        reserved.ProviderId = firstCounter.CounterId;
+        reserved.AppointmentTime = new TimeOnly(9, 0);
+        await db.SaveChangesAsync();
+        var bearer = await SignIn(staff);
+        using var call = await Post($"api/counters/{secondCounter.CounterId}/call-next", bearer, new { });
+        call.EnsureSuccessStatusCode();
+        db.ChangeTracker.Clear();
+        Assert.AreEqual(TokenStatus.Waiting, (await db.Tokens.SingleAsync(t => t.TokenNumber == 1)).Status);
+        Assert.AreEqual(secondCounter.CounterId, (await db.Tokens.SingleAsync(t => t.TokenNumber == 2)).CounterId);
+    }
+
     private async Task Seed(int capacity, int waiting)
     {
         await using var db = new DigitalQueueDbContext(dbOptions);

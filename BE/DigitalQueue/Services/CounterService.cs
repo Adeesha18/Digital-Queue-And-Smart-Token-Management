@@ -35,7 +35,7 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
     }
     private async Task<CounterInfo> Configure(Counter c, CounterRequest? request, bool? active, CancellationToken ct)
     {
-        Require(!c.Tokens.Any(t => t.OccupiesCounter), "Counter busy.");
+        Require(c.CounterId == 0 || !await counters.Busy([c.CounterId], ct), "Counter busy or has active appointments.");
         if (request != null)
         {
             Require(Found(await services.Find(request.ServiceId, ct)).IsActive, "Service inactive.");

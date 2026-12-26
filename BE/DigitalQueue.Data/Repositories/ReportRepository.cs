@@ -47,7 +47,7 @@ public sealed class ReportRepository(DigitalQueueDbContext db) : IReportReposito
             .Where(x => x.CounterId == counter);
         if (staff != null)
             query = query
-            .Where(x => db.StaffCounterAssignments.Any(a => a.IsActive && a.StaffUserId == staff && a.Counter.IsActive && a.Counter.ServiceId == x.ServiceId && (counter == null || a.CounterId == counter)));
+            .Where(x => db.StaffCounterAssignments.Any(a => a.IsActive && a.StaffUserId == staff && a.Counter.IsActive && a.Counter.ServiceId == x.ServiceId && (x.ProviderId == null || a.CounterId == x.ProviderId) && (counter == null || a.CounterId == counter)));
         return query;
     }
 }
