@@ -8,7 +8,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         await scope.CheckAccess(serviceId, null, ct);
         if (date == scope.Today)
             await scope.Activate(serviceId, ct);
-        return (await queue.Daily(serviceId, date, PageNumber(page), ct)).Select(Describe).ToArray();
+        return (await queue.Daily(scope.Staff, serviceId, date, PageNumber(page), ct)).Select(t => Describe(t) with { PatientName = t.User.Name }).ToArray();
     }
 
     public async Task<Tracking> Position(long tokenId, CancellationToken ct)
@@ -23,7 +23,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         double? estimate = null;
         if (token.BookingDate == scope.Today)
         {
-            var active = await counters.ActiveCount(token.ServiceId, null, ct);
+            var active = token.ProviderId != null ? 1 : await counters.ActiveCount(token.ServiceId, null, ct);
             var recent = await reports.Recent(token.ServiceId, ct);
             if (active > 0 && recent.Count >= 3)
                 estimate = Math.Round(recent.Average() * ahead / active, 2);
@@ -38,7 +38,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         Require(counter.IsActive && counter.Service.IsActive, "Counter or service inactive.");
         Require(!counter.Tokens.Any(x => x.OccupiesCounter), "Counter busy.");
         await scope.Activate(counter.ServiceId, ct);
-        var token = await queue.Next(counter.ServiceId, scope.Today, ct) ?? throw new RequestFailure(409, "No waiting tokens.");
+        var token = await queue.Next(counterId, counter.ServiceId, scope.Today, ct) ?? throw new RequestFailure(409, "No waiting tokens.");
         token.CounterId = counterId;
         Change(token, TokenStatus.Called, scope.Id);
         await queue.Save(ct);

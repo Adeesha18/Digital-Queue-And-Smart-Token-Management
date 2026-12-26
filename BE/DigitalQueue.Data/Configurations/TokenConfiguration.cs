@@ -7,6 +7,9 @@ public sealed class TokenConfiguration : IEntityTypeConfiguration<Token>
 {
     public void Configure(EntityTypeBuilder<Token> b)
     {
+        b.HasOne(x => x.Provider).WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.ProviderId, x.BookingDate, x.AppointmentTime }).IsUnique()
+            .HasFilter("[ProviderId] IS NOT NULL AND [IsActiveBooking] = 1");
         b.HasKey(x => x.TokenId);
         b.ToTable("Tokens", t =>
         {

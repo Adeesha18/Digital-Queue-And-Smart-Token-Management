@@ -18,7 +18,7 @@ public static class Rules
         Require(page is null or >= 1 and <= 40000000, "Invalid page.", 400);
         return page ?? 1;
     }
-    public static Ticket Describe(Token t) => new(t.TokenId, t.ServiceId, t.BookingDate, t.TokenNumber, t.Status, t.CounterId);
+    public static Ticket Describe(Token t) => new(t.TokenId, t.ServiceId, t.BookingDate, t.TokenNumber, t.Status, t.CounterId, t.ProviderId, t.AppointmentTime, t.Provider?.Name);
     public static void Change(Token t, TokenStatus status, long? actor, string? reason = null)
     {
         var now = DateTime.UtcNow;

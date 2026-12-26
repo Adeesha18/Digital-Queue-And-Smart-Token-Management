@@ -2,15 +2,23 @@ namespace DigitalQueue.Data.Repositories;
 
 public sealed class TokenRepository(DigitalQueueDbContext db) : ITokenRepository
 {
+    public async Task<List<(long Provider, TimeOnly Time)>> Reserved(long service, DateOnly date, CancellationToken ct)
+    {
+        var slots = await db.Tokens.Where(t => t.ServiceId == service && t.BookingDate == date &&
+            t.IsActiveBooking && t.ProviderId != null && t.AppointmentTime != null)
+            .Select(t => new { t.ProviderId, t.AppointmentTime }).ToListAsync(ct);
+        return slots.Select(t => (t.ProviderId!.Value, t.AppointmentTime!.Value)).ToList();
+    }
+
     public Task<Token?> Find(long id, CancellationToken ct)
     {
-        return db.Tokens
+        return db.Tokens.Include(x => x.Provider)
             .SingleOrDefaultAsync(x => x.TokenId == id, ct);
     }
 
     public Task<List<Token>> Mine(long user, int page, CancellationToken ct)
     {
-        return db.Tokens
+        return db.Tokens.Include(x => x.Provider)
             .Where(x => x.UserId == user)
             .OrderByDescending(x => x.TokenId)
             .Skip((page - 1) * 50)

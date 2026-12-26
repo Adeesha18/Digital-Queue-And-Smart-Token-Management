@@ -4,7 +4,7 @@ public interface IQueueRepository
 {
     Task<List<Token>> Due(DateOnly date, long? service, long? user, long? staff, CancellationToken ct);
     Task Save(CancellationToken ct);
-    Task<List<Token>> Daily(long service, DateOnly date, int page, CancellationToken ct);
-    Task<Token?> Next(long service, DateOnly date, CancellationToken ct);
+    Task<List<Token>> Daily(long? staff, long service, DateOnly date, int page, CancellationToken ct);
+    Task<Token?> Next(long counter, long service, DateOnly date, CancellationToken ct);
     Task<int> Ahead(Token token, CancellationToken ct);
 }

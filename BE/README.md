@@ -14,11 +14,11 @@ DigitalQueue.ConsoleClient/  Menus, Models, DigitalQueueApiClient, Program, sett
   references                 no other project
 ```
 
-## Local setup (PowerShell, from the repository root)
+## Local setup (PowerShell, from the BE folder)
 
 Install the .NET 10 SDK and SQL Server. Use an **approved, new local development database**. This example uses the default local instance with Windows authentication. Change the instance name if needed. Do not point these commands at an existing shared database. TrustServerCertificate is for local development only.
 
-Set `ConnectionStrings:DigitalQueue` in `DigitalQueue/appsettings.json` to your SQL Server connection string. For example, use `Server=localhost;Database=DigitalQueuePhase1Dev;Integrated Security=True;TrustServerCertificate=True` for a local database with Windows authentication.
+Set `ConnectionStrings:DigitalQueue` in `DigitalQueue/appsettings.json` to your SQL Server connection string. For example, use `Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True` for a local database with Windows authentication.
 
 Supply a unique, stable signing key through `Jwt__Key` or Development user secrets. For a new local setup, generate and store it with PowerShell 7. Startup requires a Base64 key containing at least 32 random bytes. Use `Jwt:AccessTokenExpirationMinutes` to set how long new tokens last (60 minutes by default).
 
@@ -32,12 +32,12 @@ dotnet build DigitalQueue.slnx --no-restore
 if (!(Test-Path .tools/dotnet-ef.exe)) {
     dotnet tool install dotnet-ef --version 10.0.5 --tool-path .tools
 }
-.tools/dotnet-ef dbcontext info --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+.\.tools\dotnet-ef.exe dbcontext info --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
 ```
 
 ### Database migrations
 
-Verify the server and database printed by `dbcontext info` above. Then list and apply the migrations from the repository root before starting the API. The update applies both the initial schema and the service provider schema required by the hospital seed.
+Verify the server and database printed by `dbcontext info` above. Stay in `BE` to list and apply pending migrations before starting the API. See the [local run guide](../README.md#run-locally-powershell) for connection troubleshooting and startup commands.
 
 ```powershell
 .\.tools\dotnet-ef.exe migrations list --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
@@ -145,3 +145,11 @@ Separate Level 1 smart-rule and queue-validation enhancements, holiday exception
 Suggested commit: `Implement Phase 1 digital queue API, SQL Server persistence and console client`
 
 Suggested PR: **Digital Queue: Phase 1 core application** — Adds authenticated customer, staff and admin workflows, atomic token allocation, FIFO processing, history, baseline estimates, daily reports and the initial EF migration. Include local SQL Server acceptance results before merge.
+
+## Provider appointments
+
+Apply the ProviderAppointments migration using the local setup above before running the updated API. The optional Development hospital seed adds named counters with staff assignments for seeded departments without counters. Existing counter assignments are preserved.
+
+A provider is a service-specific counter, not the hospital entity. Customers can choose any provider (date-only FIFO) or select a named provider and a facility-local time. GET /api/services/{serviceId}/providers?date=YYYY-MM-DD returns remaining capacity and available times. POST /api/tokens accepts optional providerId and appointmentTime (HH:mm:ss) together. Cancelling releases the slot. The time is a preferred arrival time, not a call-time guarantee: call-next uses token order among shared and matching provider tickets for today.
+
+Provider and administrator accounts use the existing Staff and Admin roles. Choose a service, provider and date for queue controls. Daily totals are scoped to the service and access rights, while search and status filters apply to the displayed page. Tracking refreshes every ten seconds.

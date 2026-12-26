@@ -25,26 +25,28 @@ public sealed class QueueRepository(DigitalQueueDbContext db) : IQueueRepository
         return db.SaveChangesAsync(ct);
     }
 
-    public Task<List<Token>> Daily(long service, DateOnly date, int page, CancellationToken ct)
+    public Task<List<Token>> Daily(long? staff, long service, DateOnly date, int page, CancellationToken ct)
     {
-        return db.Tokens
+        return db.Tokens.Include(x => x.User).Include(x => x.Provider)
             .Where(x => x.ServiceId == service && x.BookingDate == date)
+            .Where(x => staff == null || x.ProviderId == null || db.StaffCounterAssignments.Any(a => a.CounterId == x.ProviderId && a.StaffUserId == staff && a.IsActive && a.Counter.IsActive))
             .OrderBy(x => x.TokenNumber)
             .Skip((page - 1) * 50)
             .Take(50)
             .ToListAsync(ct);
     }
 
-    public Task<Token?> Next(long service, DateOnly date, CancellationToken ct)
+    public Task<Token?> Next(long counter, long service, DateOnly date, CancellationToken ct)
     {
         return Waiting(service, date)
+            .Where(x => x.ProviderId == null || x.ProviderId == counter)
             .OrderBy(x => x.TokenNumber)
             .FirstOrDefaultAsync(ct);
     }
 
     public Task<int> Ahead(Token token, CancellationToken ct)
     {
-        return Waiting(token.ServiceId, token.BookingDate).CountAsync(x => x.TokenNumber < token.TokenNumber, ct);
+        return Waiting(token.ServiceId, token.BookingDate).CountAsync(x => (x.ProviderId == null || x.ProviderId == token.ProviderId) && x.TokenNumber < token.TokenNumber, ct);
     }
 
     private IQueryable<Token> Waiting(long service, DateOnly date) => db.Tokens

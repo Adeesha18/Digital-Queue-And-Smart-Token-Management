@@ -1,11 +1,30 @@
 namespace DigitalQueue.Controllers;
 
 [ApiController, Authorize]
-public sealed class ServicesController(IServiceManagementService service) : ControllerBase
+public sealed class ServicesController(IServiceManagementService service, ICounterRepository counters, ITokenRepository tokens, RequestScope scope) : ControllerBase
 {
     [HttpGet("api/services")]
 
     public Task<ServiceInfo[]> List(CancellationToken ct) => service.List(ct);
+
+    [HttpGet("api/services/{serviceId}/providers")]
+    [Authorize(Policy = PermissionService.BookTokens)]
+    public async Task<IActionResult> Providers(long serviceId, DateOnly date, CancellationToken ct)
+    {
+        var availability = await service.Availability(serviceId, date, ct);
+        var desks = await counters.List(serviceId, null, ct);
+        var reserved = (await tokens.Reserved(serviceId, date, ct)).ToHashSet();
+        var slots = scope.Slots(date).ToArray();
+        return Ok(new
+        {
+            scope.Today, availability.Remaining,
+            Providers = desks.Where(c => c.IsActive).Select(c => new
+            {
+                c.CounterId, c.Name,
+                Slots = slots.Where(time => !reserved.Contains((c.CounterId, time)))
+            })
+        });
+    }
 
     [HttpPost("api/services")]
     [Authorize(Policy = PermissionService.ManageServices)]
