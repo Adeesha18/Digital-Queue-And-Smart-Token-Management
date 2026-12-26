@@ -51,7 +51,7 @@ partial class Program
         if (string.IsNullOrWhiteSpace(connection))
             throw new InvalidOperationException("Set ConnectionStrings:DigitalQueue in DigitalQueue/appsettings.json.");
         builder.Services.AddDigitalQueueJwt(config);
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(PermissionService.Configure);
         LoginThrottling.Add(builder.Services, config);
         // JWTs use the configured signing key; this API has no persistent cookies or protected UI state.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
@@ -82,28 +82,12 @@ partial class Program
             o.JsonSerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
         });
         builder.Services.AddProblemDetails();
+        builder.Services.AddExceptionHandler<DigitalQueue.Infrastructure.Errors.GlobalExceptionHandler>();
         if (builder.Environment.IsDevelopment())
             builder.Services.AddDigitalQueueSwagger();
 
         var app = builder.Build();
-        app.Use(async (http, next) =>
-        {
-            try
-            {
-                await next();
-            }
-            catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested) { }
-            catch (Exception ex) when (!http.Response.HasStarted)
-            {
-                var failure = ex as RequestFailure;
-                if (ex.GetBaseException() is SqlException { Number: 2601 or 2627 or 1205 })
-                    failure = new(409, "Duplicate or concurrent update. Refresh and try again.");
-                if (failure == null)
-                    app.Logger.LogError("Request {Trace} failed: {ErrorType}", http.TraceIdentifier, ex.GetBaseException().GetType().Name);
-                http.Response.Clear();
-                await Results.Problem(statusCode: failure?.Status ?? 500, title: failure?.Message ?? "Unexpected server error.").ExecuteAsync(http);
-            }
-        });
+        app.UseExceptionHandler();
         if (app.Environment.IsDevelopment())
         {
             app.UseSwagger();

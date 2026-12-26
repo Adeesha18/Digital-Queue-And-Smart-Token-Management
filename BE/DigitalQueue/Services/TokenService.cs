@@ -33,7 +33,7 @@ public sealed class TokenService(ITokenRepository tokens, IServiceManagementServ
     public async Task<Ticket> Cancel(long tokenId, ReasonRequest? request, CancellationToken ct)
     {
         var token = await Accessible(tokenId, ct);
-        Require(scope.Customer || !string.IsNullOrWhiteSpace(request?.Reason), "A cancellation reason is required.", 400);
+        Require(token.UserId == scope.Id || !string.IsNullOrWhiteSpace(request?.Reason), "A cancellation reason is required.", 400);
         Require(token.Status is TokenStatus.Booked or TokenStatus.Waiting, "Token cannot be cancelled.");
         Change(token, TokenStatus.Cancelled, scope.Id, request?.Reason);
         await tokens.Save(token, ct);
@@ -43,9 +43,7 @@ public sealed class TokenService(ITokenRepository tokens, IServiceManagementServ
     private async Task<Token> Accessible(long id, CancellationToken ct)
     {
         var t = Found(await tokens.Find(id, ct));
-        if (scope.Customer)
-            Allowed(t.UserId == scope.Id);
-        await scope.CheckAccess(t.ServiceId, null, ct);
+        await scope.CheckTokenAccess(t, ct);
         if (t.BookingDate == scope.Today)
             await scope.Activate(t.ServiceId, ct);
         return t;

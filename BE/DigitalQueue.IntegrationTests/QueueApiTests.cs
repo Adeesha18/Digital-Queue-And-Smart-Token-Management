@@ -36,6 +36,60 @@ public sealed class QueueApiTests
     private readonly string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
     [TestMethod]
+    public async Task AdminCanManageServiceAndDisabledServicesDisappearForCustomers()
+    {
+        await Seed(5, 0);
+        await using var db = new DigitalQueueDbContext(dbOptions);
+        var admin = Account("ADMIN", UserRole.Admin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+        var adminHeader = new AuthenticationHeaderValue("Bearer", await SignIn(admin));
+        var customerHeader = new AuthenticationHeaderValue("Bearer", await SignIn(firstCustomer));
+        client.DefaultRequestHeaders.Authorization = adminHeader;
+        var request = new ServiceRequest("Consultation", 10, [1, 2]);
+        var created = await client.PostAsJsonAsync("api/services", request);
+        created.EnsureSuccessStatusCode();
+        var id = (await created.Content.ReadFromJsonAsync<ServiceInfo>())!.ServiceId;
+        var path = $"api/services/{id}";
+        (await client.PutAsJsonAsync(path, request with { Name = "Updated" })).EnsureSuccessStatusCode();
+        foreach (var active in new[] { false, true })
+        {
+            client.DefaultRequestHeaders.Authorization = adminHeader;
+            (await client.PatchAsJsonAsync(path + "/status", new { isActive = active })).EnsureSuccessStatusCode();
+            client.DefaultRequestHeaders.Authorization = customerHeader;
+            var list = await client.GetFromJsonAsync<ServiceInfo[]>("api/services");
+            Assert.AreEqual(active, list!.Any(s => s.ServiceId == id && s.Name == "Updated"));
+            Assert.AreEqual(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(path, request)).StatusCode);
+        }
+    }
+
+    [TestMethod]
+    public async Task PermissionsAndOwnershipFollowLiveAssignments()
+    {
+        await Seed(5, 1);
+        await using var db = new DigitalQueueDbContext(dbOptions);
+        var admin = Account("ADMIN", UserRole.Admin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+        var id = (await db.Tokens.SingleAsync()).TokenId;
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await SignIn(secondCustomer));
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await client.GetAsync($"api/tokens/{id}/history")).StatusCode);
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"api/tokens/{id}/cancel", new { })).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await SignIn(staff));
+        var permissions = await client.GetFromJsonAsync<DigitalQueue.Models.Permissions.AccessPermissions>("api/permissions/me");
+        Assert.IsTrue(permissions!.AssignedOnly && permissions.Queue.CanUpdate && !permissions.Services.CanUpdate);
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("api/services", new { })).StatusCode);
+        await db.StaffCounterAssignments.ExecuteUpdateAsync(set => set.SetProperty(a => a.IsActive, false));
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await client.GetAsync($"api/services/{service.ServiceId}/queue?date={date:yyyy-MM-dd}")).StatusCode);
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(Call(firstCounter), new { })).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await SignIn(admin));
+        Assert.AreEqual(HttpStatusCode.OK, (await client.PostAsJsonAsync(Call(firstCounter), new { })).StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, (await client.PostAsJsonAsync($"api/tokens/{id}/start", new { })).StatusCode);
+    }
+
+    [TestMethod]
     public async Task HospitalSeedAuthenticatesAccountsAndPreservesExistingRecords()
     {
         const string demoPassword = "Admin";

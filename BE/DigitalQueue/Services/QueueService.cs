@@ -14,7 +14,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
     public async Task<Tracking> Position(long tokenId, CancellationToken ct)
     {
         var token = Found(await tokens.Find(tokenId, ct));
-        Allowed(token.UserId == scope.Id);
+        await scope.CheckTokenAccess(token, ct);
         if (token.BookingDate == scope.Today)
             await scope.Activate(token.ServiceId, ct);
         if (token.Status != TokenStatus.Waiting)
@@ -35,7 +35,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
     {
         var counter = Found(await counters.Find(counterId, ct));
         await scope.CheckAccess(counter.ServiceId, counterId, ct);
-        Require(counter.Service.IsActive, "Service inactive.");
+        Require(counter.IsActive && counter.Service.IsActive, "Counter or service inactive.");
         Require(!counter.Tokens.Any(x => x.OccupiesCounter), "Counter busy.");
         await scope.Activate(counter.ServiceId, ct);
         var token = await queue.Next(counter.ServiceId, scope.Today, ct) ?? throw new RequestFailure(409, "No waiting tokens.");

@@ -4,11 +4,11 @@ namespace DigitalQueue.Controllers;
 public sealed class TokensController(ITokenService service) : ControllerBase
 {
     [HttpPost("api/tokens")]
-    [Authorize(Roles = "Customer")]
+    [Authorize(Policy = PermissionService.BookTokens)]
     public Task<Ticket> Book(BookingRequest request, CancellationToken ct) => service.Book(request, ct);
 
     [HttpGet("api/tokens/me")]
-    [Authorize(Roles = "Customer")]
+    [Authorize(Policy = PermissionService.BookTokens)]
     public Task<Ticket[]> Mine(int? page, CancellationToken ct) => service.Mine(page, ct);
 
     [HttpGet("api/tokens/{tokenId}/history")]
@@ -16,7 +16,7 @@ public sealed class TokensController(ITokenService service) : ControllerBase
     public Task<HistoryEntry[]> History(long tokenId, CancellationToken ct) => service.History(tokenId, ct);
 
     [HttpPost("api/tokens/{tokenId}/cancel")]
-    [Authorize(Roles = "Customer,Staff")]
+    [Authorize(Policy = PermissionService.CancelTokens)]
     public Task<Ticket> Cancel(long tokenId, ReasonRequest? request, CancellationToken ct) => service.Cancel(tokenId, request, ct);
 
 }

@@ -4,7 +4,7 @@ namespace DigitalQueue.Controllers;
 public sealed class ReportsController(IReportService service) : ControllerBase
 {
     [HttpGet("api/reports/daily")]
-    [Authorize(Roles = "Staff,Admin")]
+    [Authorize(Policy = PermissionService.ReadReports)]
     public Task<DailyReport> Daily(DateOnly date, long? serviceId, long? counterId, CancellationToken ct) => service.Daily(date, serviceId, counterId, ct);
 
 }

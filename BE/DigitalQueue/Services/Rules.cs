@@ -43,24 +43,3 @@ public static class Rules
         t.IsActiveBooking = t.OccupiesCounter || status is TokenStatus.Waiting or TokenStatus.Booked;
     }
 }
-public sealed class RequestScope(IHttpContextAccessor accessor, TimeZoneInfo zone, ICounterRepository counters, IQueueRepository queue)
-{
-    public DateOnly Today { get; } = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
-    public long Id => long.Parse(accessor.HttpContext!.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
-    public long? Staff => accessor.HttpContext!.User.IsInRole("Staff") ? Id : null;
-    public bool Customer => accessor.HttpContext!.User.IsInRole("Customer");
-    public async Task CheckAccess(long service, long? counter, CancellationToken ct)
-    {
-        if (Staff is long staff)
-            Allowed(await counters.Assigned(staff, service, counter, ct));
-    }
-    public async Task Activate(long? service, CancellationToken ct)
-    {
-        var due = await queue.Due(Today, service, service == null && Customer ? Id : null, service == null ? Staff : null, ct);
-        foreach (var t in due)
-            Change(t, TokenStatus.Waiting, null);
-        if (due.Count > 0)
-            await queue.Save(ct);
-    }
-    public void ValidateDate(DateOnly date) => Require(date >= Today && date <= Today.AddDays(15), "Choose today through 15 days ahead.", 400);
-}
