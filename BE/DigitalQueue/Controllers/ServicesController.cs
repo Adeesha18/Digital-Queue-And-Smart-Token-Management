@@ -7,6 +7,10 @@ public sealed class ServicesController(IServiceManagementService service, ICount
 
     public Task<ServiceInfo[]> List(CancellationToken ct) => service.List(ct);
 
+    [HttpGet("api/services/booking-window")]
+    [Authorize(Policy = PermissionService.BookTokens)]
+    public IActionResult BookingWindow() => Ok(new { scope.Today });
+
     [HttpGet("api/services/{serviceId}/providers")]
     [Authorize(Policy = PermissionService.BookTokens)]
     public async Task<IActionResult> Providers(long serviceId, DateOnly date, CancellationToken ct)
