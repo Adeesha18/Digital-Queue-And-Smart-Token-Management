@@ -1,6 +1,11 @@
 # GitHub Copilot PR code review — Digital Queue
 
-For FE/ changes, read and apply .agents/skills/digital-queue-fe-review/SKILL.md. For mixed changes, apply both skills and trace the API contract.
+For FE/ changes, read and apply the [frontend review skill](../.agents/skills/digital-queue-fe-review/SKILL.md). For mixed changes, apply both project skills and compare the UI, API, persistence and tests. Report a shared root cause once.
+
+For any affected workflow, check these contracts even if a linked skill is unavailable:
+- Admin manages services, counters and staff. Staff cannot self-assign. Saving staff counter IDs replaces the full set across services; missing or disabled UI options must not silently revoke access.
+- Shared bookings omit both provider and time. Named appointments use a service counter and a facility-local slot. Check slot conflicts, stale selections, cancellation and capacity across both booking modes.
+- Admin and assigned Staff can operate queues. Call the earliest eligible shared or matching provider token, not another provider's reservation. Called and InService both occupy the counter. Check patient data scope in queues, tracking and reports.
 
 When reviewing backend pull requests in this repository, apply the repository's Digital Queue PR review skill at `.agents/skills/digital-queue-pr-review/SKILL.md`. Read that skill before evaluating the diff. It contains the project-specific business invariants, roles, .NET architecture, SQL Server concurrency constraints, Clean Code/SOLID guidance, and report format.
 
