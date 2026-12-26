@@ -9,5 +9,6 @@ public interface ICounterRepository
     Task<List<StaffCounterAssignment>> Assignments(long? staff, CancellationToken ct);
     Task<int> ActiveCount(long? service, long[]? ids, CancellationToken ct);
     Task<bool> Busy(long[] ids, CancellationToken ct);
+    Task<bool> HasUpcomingAppointments(long counterId, DateOnly fromDate, CancellationToken ct);
     Task UpdateAssignments(IEnumerable<StaffCounterAssignment> added, CancellationToken ct);
 }
