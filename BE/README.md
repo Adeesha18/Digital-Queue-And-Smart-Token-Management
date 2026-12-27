@@ -16,7 +16,7 @@ DigitalQueue.Common/         Enums (UserRole, TokenStatus)
 
 Install the .NET 10 SDK and SQL Server. Use an **approved, new local development database**. This example uses the default local instance with Windows authentication. Change the instance name if needed. Do not point these commands at an existing shared database. TrustServerCertificate is for local development only.
 
-Set `ConnectionStrings:DigitalQueue` in `DigitalQueue/appsettings.json` to your SQL Server connection string. For example, use `Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True` for a local database with Windows authentication.
+Set `ConnectionStrings:DigitalQueue` in Development user secrets or the ignored `DigitalQueue/appsettings.local.json` file. For deployed environments, set `ConnectionStrings__DigitalQueue` through your deployment's secret store. For a local database with Windows authentication, use a connection string such as `Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True`.
 
 Supply a unique, stable signing key through `Jwt__Key` or Development user secrets. For a new local setup, generate and store it with PowerShell 7. Startup requires a Base64 key containing at least 32 random bytes. Use `Jwt:AccessTokenExpirationMinutes` to set how long new tokens last (60 minutes by default).
 
@@ -50,7 +50,7 @@ When you change the EF model, replace `YourMigrationName` with a descriptive nam
 
 ### City General Hospital development data
 
-On an approved local development database, opt in to seed the active City General Hospital provider, five accounts, and six active services. The commands below use the case-sensitive demo password `Admin` for all five accounts. The seeder hashes each password on account creation.
+On an approved local development database, opt in to seed the active City General Hospital provider, five accounts, and six active services. The seeder hashes each password on account creation.
 
 | Account | Email | Role | Password setting under `HospitalSeed:Passwords` |
 | --- | --- | --- | --- |
@@ -60,12 +60,15 @@ On an approved local development database, opt in to seed the active City Genera
 | Hospital Staff 3 | hospital.staff3@example.com | Staff | `Staff3` |
 | Default Customer | customer@example.com | Customer | `Customer` |
 
-Save the demo password in local user secrets and start the API using its Development launch profile. Use these shared credentials only on a private local development database.
+Choose a unique password for each account and save it in local user secrets before starting the API with its Development launch profile. In PowerShell 7, use masked prompts to enter the passwords.
 
 ```powershell
 foreach ($account in 'Admin', 'Staff1', 'Staff2', 'Staff3', 'Customer') {
-    dotnet user-secrets set "HospitalSeed:Passwords:${account}" 'Admin' --project DigitalQueue
+    $seedPassword = Read-Host "Password for ${account}" -MaskInput
+    dotnet user-secrets set "HospitalSeed:Passwords:${account}" $seedPassword --project DigitalQueue
+    if ($LASTEXITCODE -ne 0) { throw "Could not save the password for ${account}." }
 }
+Remove-Variable seedPassword
 dotnet user-secrets set 'HospitalSeed:Enabled' 'true' --project DigitalQueue
 dotnet run --project DigitalQueue
 ```
@@ -76,15 +79,28 @@ Subsequent startup runs preserve existing accounts, passwords, and service setti
 
 ### Manual administrator setup
 
-If you are setting up the API without the hospital seed, provision a private administrator with a unique password of 10–128 characters. In PowerShell 7, enter the credentials interactively.
+After configuring SQL Server and applying migrations, open **Windows Command Prompt (cmd.exe)** in the `BE` folder. From the repository root, use `cd BE`.
+
+Run the command from `BE`. It targets the runnable API project at [DigitalQueue/DigitalQueue.csproj](DigitalQueue/DigitalQueue.csproj). The provisioning code is in [DigitalQueue/Program.cs](DigitalQueue/Program.cs). The API uses `DigitalQueue.Data` for database access and `DigitalQueue.Common` for shared types. The build resolves both dependencies automatically.
+
+Paste this single command to build the API and create an administrator.
+
+```cmd
+powershell.exe -NoProfile -Command "$env:Admin__Name = Read-Host 'Administrator name'; $env:Admin__Email = Read-Host 'Administrator email'; $password = Read-Host 'Administrator password' -AsSecureString; $env:Admin__Password = [System.Net.NetworkCredential]::new('', $password).Password; dotnet run --project DigitalQueue --launch-profile DigitalQueue -- --provision-admin; exit $LASTEXITCODE"
+```
+
+Enter a display name (up to 150 characters), the email address you'll use to sign in, and a unique password of 10–128 characters. The password prompt masks what you type. When you see `Administrator created.`, start the API with `dotnet run --project DigitalQueue` and sign in using that email and password.
+
+You can also provision the administrator directly in PowerShell 7.
 
 ```powershell
+$env:Admin__Name = Read-Host 'Administrator name'
 $env:Admin__Email = Read-Host 'Administrator email'
 $env:Admin__Password = Read-Host 'Administrator password' -MaskInput
 try {
     dotnet run --project DigitalQueue --no-build -- --provision-admin
 } finally {
-    Remove-Item Env:Admin__Email, Env:Admin__Password
+    Remove-Item Env:Admin__Name, Env:Admin__Email, Env:Admin__Password
 }
 dotnet run --project DigitalQueue --no-build
 ```

@@ -11,7 +11,6 @@ export type Service = {
 };
 export type Ticket = {
   providerId: number | null;
-  patientName: string | null;
   providerName: string | null;
   appointmentTime: string | null;
   tokenId: number;

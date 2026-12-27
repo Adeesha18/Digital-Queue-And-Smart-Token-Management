@@ -513,7 +513,6 @@ function QueueWorkspace({
                 t.providerId === counterId) &&
               [
                 t.tokenNumber,
-                t.patientName,
                 t.providerName,
                 t.bookingDate,
                 services.find((s) => s.serviceId === t.serviceId)?.name,
@@ -531,7 +530,6 @@ function QueueWorkspace({
                 <div>
                   {services.find((s) => s.serviceId === t.serviceId)?.name}
                   <br />
-                  {t.patientName && <strong>{t.patientName} &middot; </strong>}
                   <small>
                     {t.bookingDate} {t.appointmentTime?.slice(0, 5)}{" "}
                     {t.providerName ??

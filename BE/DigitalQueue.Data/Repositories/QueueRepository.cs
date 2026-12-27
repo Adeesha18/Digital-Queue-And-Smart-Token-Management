@@ -27,7 +27,7 @@ public sealed class QueueRepository(DigitalQueueDbContext db) : IQueueRepository
 
     public Task<List<Token>> Daily(long? staff, long service, DateOnly date, int page, CancellationToken ct)
     {
-        return db.Tokens.Include(x => x.User).Include(x => x.Provider)
+        return db.Tokens.Include(x => x.Provider)
             .Where(x => x.ServiceId == service && x.BookingDate == date)
             .Where(x => staff == null || x.ProviderId == null || db.StaffCounterAssignments.Any(a => a.CounterId == x.ProviderId && a.StaffUserId == staff && a.IsActive && a.Counter.IsActive))
             .OrderBy(x => x.TokenNumber)
