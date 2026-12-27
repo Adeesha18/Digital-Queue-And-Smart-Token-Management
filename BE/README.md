@@ -131,7 +131,7 @@ Login is a read-only operation outside the serializable transaction. Each API pr
 
 ## SQL Server acceptance checks
 
-CI runs the SQL Server integration tests for last-slot booking, same-counter and two-counter claims, rollback after SQL writes, and login throttling. To run locally, give the suite an approved SQL Server connection with permission to create and drop disposable databases. The suite generates a fresh database name per test.
+The SQL Server integration tests cover last-slot booking, same-counter and two-counter claims, rollback after SQL writes, and login throttling. To run them locally, give the suite an approved SQL Server connection with permission to create and drop disposable databases. The suite generates a fresh database name per test.
 
 ```powershell
 $env:DIGITALQUEUE_TEST_SQL = 'Server=localhost;Integrated Security=True;TrustServerCertificate=True'
