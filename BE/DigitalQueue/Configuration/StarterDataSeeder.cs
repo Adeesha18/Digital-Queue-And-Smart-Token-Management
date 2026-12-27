@@ -1,115 +1,58 @@
 using DigitalQueue.Data;
 using Microsoft.EntityFrameworkCore;
-using ServiceProviderEntity = DigitalQueue.Data.Entities.ServiceProvider;
+using Organization = DigitalQueue.Data.Entities.ServiceProvider;
 
 namespace DigitalQueue.Configuration;
 
 internal static class StarterDataSeeder
 {
-    private const string ProviderSchemaMigration = "20261225135605_AddServiceProviders";
-    private const string ExampleProviderName = "City General Hospital";
-
-    private static readonly (string Code, string Name, int Duration, string[] Counters)[] Services =
-    [
-        ("HOSP-001", "General Consultation", 15, ["Consultation Room 1", "Consultation Room 2"]),
-        ("HOSP-002", "Dental Consultation", 30, ["Dental Room 1"]),
-        ("HOSP-003", "Eye Checkup", 20, ["Vision Screening Room 1"]),
-        ("HOSP-004", "Blood Test", 10, ["Sample Collection 1", "Sample Collection 2"]),
-        ("HOSP-005", "Pharmacy", 5, ["Prescription Pickup 1", "Prescription Pickup 2"]),
-        ("HOSP-006", "Billing", 5, ["Billing Desk 1", "Billing Desk 2"])
-    ];
-
-    internal static void Seed(DigitalQueueDbContext db)
+    private const string Migration = "20261227160330_ServiceCalendars";
+    internal static void Seed(DigitalQueueDbContext db, bool demo)
     {
-        if (!db.Database.GetAppliedMigrations().Contains(ProviderSchemaMigration))
-            return;
-
-        var exampleProvider = db.ServiceProviders.SingleOrDefault(provider => provider.Name == ExampleProviderName);
-        if (exampleProvider is null)
-        {
-            exampleProvider = CreateExampleProvider(db);
-            db.SaveChanges();
-        }
-
-        var services = GetProviderServices(db, exampleProvider.ServiceProviderId).ToList();
-        var counters = GetProviderCounters(db, exampleProvider.ServiceProviderId).ToList();
-        AddMissingServicesAndCounters(db, exampleProvider.ServiceProviderId, services, counters);
+        if (!db.Database.GetAppliedMigrations().Contains(Migration) || db.ServiceProviders.Any()) return;
+        Initialize(db, demo && !db.Services.Any());
         db.SaveChanges();
     }
 
-    internal static async Task SeedAsync(DigitalQueueDbContext db, CancellationToken cancellationToken)
+    internal static async Task SeedAsync(DigitalQueueDbContext db, bool demo, CancellationToken ct)
     {
-        var appliedMigrations = await db.Database.GetAppliedMigrationsAsync(cancellationToken);
-        if (!appliedMigrations.Contains(ProviderSchemaMigration))
-            return;
-
-        var exampleProvider = await db.ServiceProviders.SingleOrDefaultAsync(provider => provider.Name == ExampleProviderName, cancellationToken);
-        if (exampleProvider is null)
-        {
-            exampleProvider = CreateExampleProvider(db);
-            await db.SaveChangesAsync(cancellationToken);
-        }
-
-        var services = await GetProviderServices(db, exampleProvider.ServiceProviderId).ToListAsync(cancellationToken);
-        var counters = await GetProviderCounters(db, exampleProvider.ServiceProviderId).ToListAsync(cancellationToken);
-        AddMissingServicesAndCounters(db, exampleProvider.ServiceProviderId, services, counters);
-        await db.SaveChangesAsync(cancellationToken);
+        if (!(await db.Database.GetAppliedMigrationsAsync(ct)).Contains(Migration) ||
+            await db.ServiceProviders.AnyAsync(ct)) return;
+        Initialize(db, demo && !await db.Services.AnyAsync(ct));
+        await db.SaveChangesAsync(ct);
     }
 
-    private static ServiceProviderEntity CreateExampleProvider(DigitalQueueDbContext db)
+    private static void Initialize(DigitalQueueDbContext db, bool demo)
     {
-        var exampleProvider = new ServiceProviderEntity
+        var organization = new Organization
         {
-            Name = ExampleProviderName,
-            Category = "Healthcare",
-            Description = "Hospital providing medical consultation, diagnostic, pharmacy and billing services.",
-            IsActive = true
+            Name = demo ? "City General Hospital" : "Digital Queue",
+            Category = demo ? "Hospital" : "Other", Description = "", IsActive = true
         };
-        db.ServiceProviders.Add(exampleProvider);
-        return exampleProvider;
-    }
+        db.Add(organization);
+        if (!demo) return;
+        Add("General Consultation", "GEN", 15, desks: 2);
+        Add("Dental Consultation", "DEN", 30);
+        Add("Laboratory Services", "LAB", 10, 8, 16, 2);
+        Add("Pharmacy", "PHA", 5, 9, 18);
+        Add("Billing and Payments", "BIL", 5, 9, 18);
+        Add("Health Checkup", "HLT", 20);
 
-    private static IQueryable<Service> GetProviderServices(DigitalQueueDbContext db, long providerId) =>
-        db.Services.Where(service => service.ServiceProviderId == providerId && service.Code != null);
-
-    private static IQueryable<Counter> GetProviderCounters(DigitalQueueDbContext db, long providerId) =>
-        db.Counters.AsNoTracking().Where(counter => counter.Service.ServiceProviderId == providerId);
-
-    private static void AddMissingServicesAndCounters(
-        DigitalQueueDbContext db, long providerId, List<Service> existingServices, List<Counter> existingCounters)
-    {
-        var servicesByCode = existingServices.ToLookup(service => service.Code, StringComparer.OrdinalIgnoreCase);
-        var countersByService = existingCounters.ToLookup(counter => counter.ServiceId);
-        foreach (var starter in Services)
+        void Add(string name, string prefix, int minutes, int start = 9, int end = 17, int desks = 1)
         {
-            var service = servicesByCode[starter.Code].FirstOrDefault();
-            var counterNames = service is null
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                : countersByService[service.ServiceId].Select(counter => counter.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            if (service is null)
+            var service = new Service
             {
-                service = new Service
+                Organization = organization, Name = name, Prefix = prefix, Code = prefix, EstimatedDurationMinutes = minutes,
+                IsActive = true, DailyTokenLimit = Math.Min(30, (end - start - 1) * 60 / minutes * desks),
+                CreatedAtUtc = DateTime.UtcNow,
+                Schedule = Enumerable.Range(0, 7).Select(day => new ServiceSchedule
                 {
-                    Name = starter.Name,
-                    Code = starter.Code,
-                    EstimatedDurationMinutes = starter.Duration,
-                    ServiceProviderId = providerId,
-                    IsActive = true,
-                    DailyTokenLimit = 30,
-                    CreatedAtUtc = DateTime.UtcNow,
-                    Schedule = Enumerable.Range(0, 7)
-                        .Select(day => new ServiceSchedule { DayOfWeek = (byte)day, IsOpen = true })
-                        .ToList()
-                };
-                db.Services.Add(service);
-            }
-
-            foreach (var name in starter.Counters)
-            {
-                if (counterNames.Add(name))
-                    db.Counters.Add(new Counter { Service = service, Name = name, IsActive = true });
-            }
+                    DayOfWeek = (byte)day, IsOpen = true, Opens = new(start, 0), Closes = new(end, 0),
+                    Breaks = [new("Lunch", new(start + 4, 0), new(start + 5, 0))]
+                }).ToList()
+            };
+            foreach (int i in Enumerable.Range(1, desks))
+                db.Add(new Counter { Service = service, Name = $"{prefix} Counter {i}", IsActive = true });
         }
     }
 }

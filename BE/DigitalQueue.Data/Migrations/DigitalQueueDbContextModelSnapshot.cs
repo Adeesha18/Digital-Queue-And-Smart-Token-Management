@@ -22,6 +22,37 @@ namespace DigitalQueue.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("DigitalQueue.Data.Entities.ConfigurationChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ActorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("After")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Before")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ConfigurationHistory");
+                });
+
             modelBuilder.Entity("DigitalQueue.Data.Entities.Counter", b =>
                 {
                     b.Property<long>("CounterId")
@@ -29,6 +60,9 @@ namespace DigitalQueue.Data.Migrations
                         .HasColumnType("bigint");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("CounterId"));
+
+                    b.Property<TimeOnly?>("Closes")
+                        .HasColumnType("time");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -38,8 +72,20 @@ namespace DigitalQueue.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<bool>("Offline")
+                        .HasColumnType("bit");
+
+                    b.Property<TimeOnly?>("Opens")
+                        .HasColumnType("time");
+
                     b.Property<long>("ServiceId")
                         .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.HasKey("CounterId");
 
@@ -115,6 +161,9 @@ namespace DigitalQueue.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ServiceId"));
 
+                    b.Property<bool>("Appointments")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Code")
                         .HasMaxLength(32)
                         .IsUnicode(false)
@@ -125,6 +174,9 @@ namespace DigitalQueue.Data.Migrations
 
                     b.Property<int>("DailyTokenLimit")
                         .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("EstimatedDurationMinutes")
                         .HasColumnType("int");
@@ -137,10 +189,24 @@ namespace DigitalQueue.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<string>("Prefix")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
                     b.Property<long?>("ServiceProviderId")
                         .HasColumnType("bigint");
 
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.HasKey("ServiceId");
+
+                    b.HasIndex("Prefix")
+                        .IsUnique()
+                        .HasFilter("[Prefix] IS NOT NULL");
 
                     b.HasIndex("ServiceProviderId", "Code")
                         .IsUnique()
@@ -162,15 +228,37 @@ namespace DigitalQueue.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ServiceProviderId"));
 
+                    b.Property<string>("Address")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("AdvanceDays")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Appointments")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<TimeOnly>("Closes")
+                        .HasColumnType("time");
+
+                    b.Property<int>("DefaultMinutes")
+                        .HasColumnType("int");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.PrimitiveCollection<string>("Holidays")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -179,6 +267,28 @@ namespace DigitalQueue.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
+
+                    b.Property<TimeOnly>("Opens")
+                        .HasColumnType("time");
+
+                    b.Property<int>("Padding")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.HasKey("ServiceProviderId");
 
@@ -196,11 +306,17 @@ namespace DigitalQueue.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ScheduleId"));
 
+                    b.Property<TimeOnly>("Closes")
+                        .HasColumnType("time");
+
                     b.Property<byte>("DayOfWeek")
                         .HasColumnType("tinyint");
 
                     b.Property<bool>("IsOpen")
                         .HasColumnType("bit");
+
+                    b.Property<TimeOnly>("Opens")
+                        .HasColumnType("time");
 
                     b.Property<long>("ServiceId")
                         .HasColumnType("bigint");
@@ -260,11 +376,20 @@ namespace DigitalQueue.Data.Migrations
                     b.Property<long?>("CounterId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("DisplayToken")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<bool>("IsActiveBooking")
                         .HasColumnType("bit");
 
                     b.Property<DateTime>("IssuedAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("IssuedOrganizationName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("IssuedServiceName")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("OccupiesCounter")
                         .HasColumnType("bit");
@@ -401,6 +526,34 @@ namespace DigitalQueue.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.OwnsMany("DigitalQueue.Data.Entities.ServiceBreak", "Breaks", b1 =>
+                        {
+                            b1.Property<long>("CounterId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAddOrUpdate();
+
+                            b1.Property<TimeOnly>("End");
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<TimeOnly>("Start");
+
+                            b1.HasKey("CounterId", "__synthesizedOrdinal");
+
+                            b1.ToTable("Counters");
+
+                            b1
+                                .ToJson("Breaks")
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.WithOwner()
+                                .HasForeignKey("CounterId");
+                        });
+
+                    b.Navigation("Breaks");
+
                     b.Navigation("Service");
                 });
 
@@ -444,6 +597,34 @@ namespace DigitalQueue.Data.Migrations
                         .HasForeignKey("ServiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.OwnsMany("DigitalQueue.Data.Entities.ServiceBreak", "Breaks", b1 =>
+                        {
+                            b1.Property<long>("ServiceScheduleScheduleId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAddOrUpdate();
+
+                            b1.Property<TimeOnly>("End");
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<TimeOnly>("Start");
+
+                            b1.HasKey("ServiceScheduleScheduleId", "__synthesizedOrdinal");
+
+                            b1.ToTable("ServiceSchedule");
+
+                            b1
+                                .ToJson("Breaks")
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ServiceScheduleScheduleId");
+                        });
+
+                    b.Navigation("Breaks");
 
                     b.Navigation("Service");
                 });

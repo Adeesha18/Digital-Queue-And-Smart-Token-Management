@@ -9,6 +9,9 @@ internal static class ServiceRegistration
         services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(configuration["FacilityTimeZone"]!));
         services.AddHttpContextAccessor();
         services.AddScoped<RequestScope>();
+        services.AddScoped<ServiceCalendar>();
+        services.AddScoped<SettingsStore>();
+        services.AddScoped<TicketTracker>();
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();

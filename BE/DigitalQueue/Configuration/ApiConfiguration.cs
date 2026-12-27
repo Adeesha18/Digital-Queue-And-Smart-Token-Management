@@ -7,12 +7,15 @@ internal static class ApiConfiguration
 {
     public static WebApplication BuildDigitalQueueApi(this WebApplicationBuilder builder)
     {
-        builder.Configuration.Sources.Clear();
-        builder.Configuration.AddJsonFile("appsettings.json", optional: false);
         builder.Logging.ClearProviders().AddSimpleConsole();
 
         var config = builder.Configuration;
+        if (builder.Environment.IsDevelopment())
+            builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+                policy.WithOrigins("http://localhost:3000").AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
         builder.Services.AddDigitalQueueJwt(config);
+        builder.Services.AddSignalR();
+        builder.Services.AddScoped<QueueNotifications>();
         builder.Services.AddAuthorization(PermissionService.Configure);
         LoginThrottling.Add(builder.Services, config);
         // JWTs use the configured signing key; this API has no persistent cookies or protected UI state.
@@ -49,10 +52,16 @@ internal static class ApiConfiguration
         }
 
         app.UseStatusCodePages();
+        if (app.Environment.IsDevelopment()) app.UseCors();
         app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
+        app.MapHub<QueueHub>("/hubs/queue", options =>
+        {
+            options.CloseOnAuthenticationExpiration = true;
+            options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
+        });
         return app;
     }
 }

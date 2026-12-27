@@ -44,15 +44,12 @@ public sealed class QueueRepository(DigitalQueueDbContext db) : IQueueRepository
             .FirstOrDefaultAsync(ct);
     }
 
-    public Task<int> Ahead(Token token, CancellationToken ct)
+    public Task<List<long?>> Ahead(Token token, CancellationToken ct)
     {
         var earlier = Waiting(token.ServiceId, token.BookingDate).Where(x => x.TokenNumber < token.TokenNumber);
-        if (token.ProviderId is long provider)
-            return earlier.CountAsync(x => x.ProviderId == null || x.ProviderId == provider, ct);
-
-        var eligibleCounters = db.Counters.Where(c => c.IsActive && c.ServiceId == token.ServiceId)
-            .Select(c => (long?)c.CounterId);
-        return earlier.CountAsync(x => x.ProviderId == null || eligibleCounters.Contains(x.ProviderId), ct);
+        return earlier.Where(x => x.ProviderId == null || db.Counters.Any(c => c.IsActive &&
+                c.ServiceId == token.ServiceId && c.CounterId == x.ProviderId))
+            .OrderBy(x => x.TokenNumber).Select(x => x.ProviderId).ToListAsync(ct);
     }
 
     private IQueryable<Token> Waiting(long service, DateOnly date) => db.Tokens

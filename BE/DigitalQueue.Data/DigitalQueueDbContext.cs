@@ -14,5 +14,14 @@ public sealed class DigitalQueueDbContext(DbContextOptions<DigitalQueueDbContext
     public DbSet<Token> Tokens => Set<Token>();
     public DbSet<QueueHistory> QueueHistory => Set<QueueHistory>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyConfigurationsFromAssembly(typeof(DigitalQueueDbContext).Assembly);
+    public DbSet<ConfigurationChange> ConfigurationHistory => Set<ConfigurationChange>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(DigitalQueueDbContext).Assembly);
+        modelBuilder.Entity<Service>().HasIndex(s => s.Prefix).IsUnique();
+        modelBuilder.Entity<Service>().Property(s => s.Prefix).HasMaxLength(12);
+        modelBuilder.Entity<ServiceSchedule>().OwnsMany(s => s.Breaks, b => b.ToJson());
+        modelBuilder.Entity<Counter>().OwnsMany(c => c.Breaks, b => b.ToJson());
+    }
 }

@@ -11,6 +11,11 @@ public sealed class CountersController(ICounterService service) : ControllerBase
     [Authorize(Policy = PermissionService.ReadQueue)]
     public Task<CounterInfo[]> List(long serviceId, CancellationToken ct) => service.List(serviceId, ct);
 
+    [HttpPatch("api/counters/{counterId}/availability")]
+    [Authorize(Policy = PermissionService.MoveTickets)]
+    public Task<CounterInfo> Hours(long counterId, CounterHours input, CancellationToken ct) =>
+        service.Hours(counterId, input, ct);
+
     [HttpPost("api/counters")]
     [Authorize(Policy = PermissionService.ManageCounters)]
     public Task<CounterInfo> Create(CounterRequest request, CancellationToken ct) => service.Create(request, ct);

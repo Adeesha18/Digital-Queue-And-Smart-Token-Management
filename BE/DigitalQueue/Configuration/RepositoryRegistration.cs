@@ -13,10 +13,11 @@ internal static class RepositoryRegistration
         if (string.IsNullOrWhiteSpace(connection))
             throw new InvalidOperationException("Supply ConnectionStrings:DigitalQueue in appsettings.json.");
 
+        var demo = configuration.GetValue("SeedDemo", false);
         services.AddDbContext<DigitalQueueDbContext>((provider, options) => options
             .UseSqlServer(connection)
-            .UseSeeding((context, _) => StarterDataSeeder.Seed((DigitalQueueDbContext)context))
-            .UseAsyncSeeding((context, _, cancellationToken) => StarterDataSeeder.SeedAsync((DigitalQueueDbContext)context, cancellationToken))
+            .UseSeeding((context, _) => StarterDataSeeder.Seed((DigitalQueueDbContext)context, demo))
+            .UseAsyncSeeding((context, _, cancellationToken) => StarterDataSeeder.SeedAsync((DigitalQueueDbContext)context, demo, cancellationToken))
             .AddInterceptors(provider.GetServices<IInterceptor>()));
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IServiceRepository, ServiceRepository>();

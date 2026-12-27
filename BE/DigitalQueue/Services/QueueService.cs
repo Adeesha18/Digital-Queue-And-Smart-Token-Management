@@ -1,6 +1,6 @@
 namespace DigitalQueue.Services;
 
-public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens, ICounterRepository counters, IReportRepository reports, RequestScope scope) : IQueueService
+public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens, ICounterRepository counters, TicketTracker tracker, RequestScope scope, IServiceRepository services, ServiceCalendar calendar) : IQueueService
 {
     public async Task<Ticket[]> Daily(long serviceId, DateOnly date, int? page, CancellationToken ct)
     {
@@ -17,18 +17,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         await scope.CheckTokenAccess(token, ct);
         if (token.BookingDate == scope.Today)
             await scope.Activate(token.ServiceId, ct);
-        if (token.Status != TokenStatus.Waiting)
-            return new(Describe(token), null, null, null);
-        var ahead = await queue.Ahead(token, ct);
-        double? estimate = null;
-        if (token.BookingDate == scope.Today)
-        {
-            var active = token.ProviderId != null ? 1 : await counters.ActiveCount(token.ServiceId, null, ct);
-            var recent = await reports.Recent(token.ServiceId, ct);
-            if (active > 0 && recent.Count >= 3)
-                estimate = Math.Round(recent.Average() * ahead / active, 2);
-        }
-        return new(Describe(token), ahead + 1, ahead, estimate);
+        return await tracker.Snapshot(token, ct);
     }
 
     public async Task<Ticket> Call(long counterId, CancellationToken ct)
@@ -36,6 +25,8 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         var counter = Found(await counters.Find(counterId, ct));
         await scope.CheckAccess(counter.ServiceId, counterId, ct);
         Require(counter.IsActive && counter.Service.IsActive, "Counter or service inactive.");
+        var service = Found(await services.Find(counter.ServiceId, ct));
+        Require(calendar.OpenNow(service, counter), "Counter offline, closed or on break.");
         Require(!counter.Tokens.Any(x => x.OccupiesCounter), "Counter busy.");
         await scope.Activate(counter.ServiceId, ct);
         var token = await queue.Next(counterId, counter.ServiceId, scope.Today, ct) ?? throw new RequestFailure(409, "No waiting tokens.");

@@ -8,7 +8,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
     {
         var failure = exception as RequestFailure;
-        if (exception.GetBaseException() is SqlException { Number: 2601 or 2627 or 1205 })
+        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException || exception.GetBaseException() is SqlException { Number: 2601 or 2627 or 1205 })
             failure = new(409, "Duplicate or concurrent update. Refresh and try again.");
         if (failure is null)
             logger.LogError("Request {Trace} failed: {ErrorType}", context.TraceIdentifier, exception.GetBaseException().GetType().Name);
