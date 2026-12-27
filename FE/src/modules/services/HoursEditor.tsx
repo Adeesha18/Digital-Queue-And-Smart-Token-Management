@@ -10,6 +10,8 @@ export function HoursEditor({
   value,
   change,
   optional = false,
+  allowBreaks = true,
+  hoursDisabled = false,
 }: {
   value: { opens: string | null; closes: string | null; breaks: BreakTime[] };
   change: (patch: {
@@ -18,6 +20,8 @@ export function HoursEditor({
     breaks?: BreakTime[];
   }) => void;
   optional?: boolean;
+  allowBreaks?: boolean;
+  hoursDisabled?: boolean;
 }) {
   const { breaks } = value;
   return (
@@ -28,53 +32,60 @@ export function HoursEditor({
             {key === "opens" ? "Opening time" : "Closing time"}
             <input
               type="time"
-              required={!optional}
-              value={value[key] ?? ""}
+              required={!optional && !hoursDisabled}
+              disabled={hoursDisabled}
+              value={value[key] ? value[key]!.slice(0, 5) : ""}
               onChange={(e) => change({ [key]: e.target.value })}
             />
           </label>
         ))}
       </div>
-      {breaks.map((pause, index) => (
-        <div className="break-row" key={index}>
-          {(["name", "start", "end"] as const).map((key) => (
-            <label key={key}>
-              Break {key}
-              <input
-                type={key === "name" ? "text" : "time"}
-                required
-                maxLength={80}
-                value={pause[key]}
-                onChange={(e) =>
-                  change({
-                    breaks: breaks.map((b, i) =>
-                      i === index ? { ...b, [key]: e.target.value } : b,
-                    ),
-                  })
+      {allowBreaks && (
+        <>
+          {breaks.map((pause, index) => (
+            <div className="break-row" key={index}>
+              {(["name", "start", "end"] as const).map((key) => (
+                <label key={key}>
+                  Break {key}
+                  <input
+                    type={key === "name" ? "text" : "time"}
+                    required
+                    maxLength={80}
+                    value={
+                      key === "name" ? pause[key] : pause[key].slice(0, 5)
+                    }
+                    onChange={(e) =>
+                      change({
+                        breaks: breaks.map((b, i) =>
+                          i === index ? { ...b, [key]: e.target.value } : b,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+              ))}
+              <button
+                className="link"
+                type="button"
+                onClick={() =>
+                  change({ breaks: breaks.filter((_, i) => i !== index) })
                 }
-              />
-            </label>
+              >
+                Remove
+              </button>
+            </div>
           ))}
           <button
-            className="link"
             type="button"
+            className="link"
             onClick={() =>
-              change({ breaks: breaks.filter((_, i) => i !== index) })
+              change({ breaks: [...breaks, { name: "", start: "", end: "" }] })
             }
           >
-            Remove
+            + Add break
           </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        className="link"
-        onClick={() =>
-          change({ breaks: [...breaks, { name: "", start: "", end: "" }] })
-        }
-      >
-        + Add break
-      </button>
+        </>
+      )}
     </>
   );
 }

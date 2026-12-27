@@ -3,6 +3,7 @@ import {
   request,
   type Counter,
   type Service,
+  type ServicePerformance,
   type Session,
 } from "../../config/api";
 import type { Permissions } from "../../hooks/usePermissions";
@@ -21,6 +22,7 @@ type Props = { tab: string; session: Session; permissions: Permissions };
 
 export default function Management({ tab, session, permissions }: Props) {
   const [services, setServices] = useState<Service[]>([]);
+  const [performance, setPerformance] = useState<ServicePerformance[]>([]);
   const [counters, setCounters] = useState<Counter[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [selected, select] = useState(0);
@@ -52,8 +54,13 @@ export default function Management({ tab, session, permissions }: Props) {
       );
       const people =
         tab === "Staff" ? await request<Staff[]>("staff", session) : [];
+      const metrics =
+        tab === "Services" && permissions.services.canWrite
+          ? await request<ServicePerformance[]>("services/performance", session).catch(() => [])
+          : [];
       if (!active) return;
       setServices(list);
+      setPerformance(metrics);
       setCounters(groups.flat());
       setStaff(people);
       setLoading(false);
@@ -190,18 +197,60 @@ export default function Management({ tab, session, permissions }: Props) {
               </label>
             )}
             {tab === "Services" && (
-              <ServiceEditor
-                key={selected}
-                session={session}
-                service={service}
-                access={permissions.services}
-                saved={(id) =>
-                  refresh(
-                    id,
-                    "Service saved. Manage its providers in Counters.",
-                  )
-                }
-              />
+              <>
+                <ServiceEditor
+                  key={selected}
+                  session={session}
+                  service={service}
+                  access={permissions.services}
+                  saved={(id) =>
+                    refresh(
+                      id,
+                      "Service saved. Manage its providers in Counters.",
+                    )
+                  }
+                />
+                {performance.length > 0 && (
+                  <section aria-label="Service performance">
+                    <h3>Service performance</h3>
+                    <div className="data-table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Service</th>
+                            <th>Configured avg</th>
+                            <th>Actual avg</th>
+                            <th>Active counters</th>
+                            <th>Waiting</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {performance.map((row) => (
+                            <tr
+                              key={row.serviceId}
+                              className={`clickable${row.serviceId === selected ? " selected" : ""}`}
+                              onClick={() => choose(row.serviceId)}
+                            >
+                              <td>
+                                {row.name}
+                                {!row.isActive ? " (disabled)" : ""}
+                              </td>
+                              <td>{row.configuredMinutes} min</td>
+                              <td>
+                                {row.actualAverageMinutes !== null
+                                  ? `${row.actualAverageMinutes} min`
+                                  : `— (${row.sampleCount}/5 samples)`}
+                              </td>
+                              <td>{row.activeCounters}</td>
+                              <td>{row.waitingCount}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
+              </>
             )}
             {tab === "Counters" &&
               (!service ? (

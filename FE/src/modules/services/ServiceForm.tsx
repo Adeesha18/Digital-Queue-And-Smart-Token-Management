@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import {
   request,
+  formatMinutes,
+  formatTime12h,
   type Hours,
   type Service,
   type Session,
@@ -15,15 +17,27 @@ type Props = {
   save: (body: object) => void;
   cancel: () => void;
 };
+
+type CapacityResult = {
+  working: number;
+  totalMinutes: number;
+  breakMinutes: number;
+  capacity: number;
+  total: number | null;
+};
+
+const dayOrder = [1, 2, 3, 4, 5, 6, 0];
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
 export default function ServiceForm(props: Props) {
   const { data, error } = useSettings(props.session);
   return data ? (
     <Editor {...props} defaults={data.settings} />
   ) : (
-    <p role="status">{error || "Loading defaults…"}</p>
+    <p role="status">{error || "Loading organization hours…"}</p>
   );
 }
+
 function Editor({
   service,
   defaults,
@@ -31,58 +45,77 @@ function Editor({
   save,
   cancel,
 }: Props & { defaults: Organization }) {
-  const [schedule, setSchedule] = useState<Hours[]>(
-    () =>
-      service?.schedule ??
-      [1, 2, 3, 4, 5].map((day) => ({
-        day,
-        opens: defaults.opens,
-        closes: defaults.closes,
-        breaks: [],
-      })),
+  const orgOpenDays = defaults.workingDays.filter((w) => w.isOpen);
+  const [inheritOrg, setInheritOrg] = useState(
+    service?.inheritOrganizationHours ?? true,
   );
-  const [day, select] = useState(schedule[0]?.day ?? 1);
+  const [schedule, setSchedule] = useState<Hours[]>(() => {
+    if (service?.schedule.length) return service.schedule;
+    return orgOpenDays.map((w) => ({
+      day: w.day,
+      opens: w.opens.slice(0, 5),
+      closes: w.closes.slice(0, 5),
+      breaks: [],
+    }));
+  });
+  const [day, select] = useState(schedule[0]?.day ?? orgOpenDays[0]?.day ?? 1);
   const active = schedule.find((s) => s.day === day);
+  const orgDay = defaults.workingDays.find((w) => w.day === day);
   const [minutes, setMinutes] = useState(
-    service?.estimatedDurationMinutes ?? defaults.defaultMinutes,
+    service?.estimatedDurationMinutes ?? 15,
   );
   const [limit, setLimit] = useState(service?.dailyTokenLimit ?? 30);
-  const [preview, setPreview] = useState("");
+  const [capacity, setCapacity] = useState<CapacityResult | null>(null);
+  const [previewError, setPreviewError] = useState("");
+
+  function toggleInherit(checked: boolean) {
+    setInheritOrg(checked);
+    if (checked) {
+      const next = orgOpenDays.map((w) => {
+        const existing = schedule.find((s) => s.day === w.day);
+        return {
+          day: w.day,
+          opens: w.opens.slice(0, 5),
+          closes: w.closes.slice(0, 5),
+          breaks: existing?.breaks ?? [],
+        };
+      });
+      setSchedule(next);
+      if (!next.some((s) => s.day === day)) select(next[0]?.day ?? 1);
+    }
+  }
+
   useEffect(() => {
     let valid = true;
-    setPreview("");
-    if (!active || !minutes) return;
+    setPreviewError("");
+    if (!active || !minutes) {
+      setCapacity(null);
+      return;
+    }
     const timeout = setTimeout(
       () =>
-        request<{
-          working: number;
-          breakMinutes: number;
-          capacity: number;
-          total: number | null;
-        }>("services/capacity", session, {
-          hours: active,
+        request<CapacityResult>("services/capacity", session, {
+          hours: {
+            ...active,
+            opens: active.opens.slice(0, 5),
+            closes: active.closes.slice(0, 5),
+            breaks: active.breaks.map((b) => ({
+              ...b,
+              start: b.start.slice(0, 5),
+              end: b.end.slice(0, 5),
+            })),
+          },
           minutes,
           serviceId: service?.serviceId,
         })
           .then((p) => {
-            if (valid)
-              setPreview(
-                p.working +
-                  " working minutes · " +
-                  p.breakMinutes +
-                  " minutes on break · " +
-                  p.capacity +
-                  " per counter" +
-                  (p.total === null
-                    ? ""
-                    : " · " + p.total + " across counters") +
-                  (limit > (p.total ?? p.capacity)
-                    ? " — Daily limit exceeds estimated capacity."
-                    : ""),
-              );
+            if (valid) setCapacity(p);
           })
           .catch((e) => {
-            if (valid) setPreview(e.message);
+            if (valid) {
+              setCapacity(null);
+              setPreviewError((e as Error).message);
+            }
           }),
       350,
     );
@@ -90,13 +123,24 @@ function Editor({
       valid = false;
       clearTimeout(timeout);
     };
-  }, [active, minutes, session, limit, service?.serviceId]);
+  }, [active, minutes, session, service?.serviceId]);
+
   return (
     <form
       className="configuration service-editor"
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
+        const payloadSchedule = schedule.map((s) => ({
+          ...s,
+          opens: s.opens.slice(0, 5),
+          closes: s.closes.slice(0, 5),
+          breaks: s.breaks.map((b) => ({
+            ...b,
+            start: b.start.slice(0, 5),
+            end: b.end.slice(0, 5),
+          })),
+        }));
         save({
           name: data.get("name"),
           description: data.get("description"),
@@ -104,16 +148,17 @@ function Editor({
           dailyTokenLimit: limit,
           estimatedDurationMinutes: minutes,
           appointments: data.has("appointments"),
-          schedule,
-          openDays: schedule.map((s) => s.day),
+          inheritOrganizationHours: inheritOrg,
+          schedule: payloadSchedule,
+          openDays: payloadSchedule.map((s) => s.day),
           version: service?.version,
         });
       }}
     >
-      <h3>{service ? "Edit service" : "New service"}</h3>
+      <h3>{service ? "Edit service" : "Add service"}</h3>
       <div className="form-grid">
         <label>
-          Service name
+          Service name *
           <input
             required
             name="name"
@@ -130,7 +175,7 @@ function Editor({
           />
         </label>
         <label>
-          Token prefix
+          Token prefix *
           <input
             name="prefix"
             required
@@ -140,18 +185,7 @@ function Editor({
           />
         </label>
         <label>
-          Average duration (minutes)
-          <input
-            type="number"
-            min={1}
-            max={1440}
-            required
-            value={minutes || ""}
-            onChange={(e) => setMinutes(Number(e.target.value))}
-          />
-        </label>
-        <label>
-          Daily token limit
+          Daily token limit *
           <input
             type="number"
             min={1}
@@ -161,6 +195,17 @@ function Editor({
             onChange={(e) => setLimit(Number(e.target.value))}
           />
         </label>
+        <label>
+          Average service duration (minutes) *
+          <input
+            type="number"
+            min={1}
+            max={1440}
+            required
+            value={minutes || ""}
+            onChange={(e) => setMinutes(Number(e.target.value))}
+          />
+        </label>
       </div>
       <label>
         <input
@@ -168,56 +213,81 @@ function Editor({
           name="appointments"
           defaultChecked={service?.appointments ?? defaults.appointments}
         />{" "}
-        Allow timed appointments
+        Enable appointment booking
       </label>
-      <h3>Working days</h3>
-      <article>
-        {days.map((name, i) => (
-          <label key={name}>
-            <input
-              type="checkbox"
-              checked={schedule.some((s) => s.day === i)}
-              onChange={(e) => {
-                if (e.target.checked) {
-                  setSchedule([
-                    ...schedule,
-                    {
-                      opens: defaults.opens,
-                      closes: defaults.closes,
-                      breaks: [],
-                      ...active,
-                      day: i,
-                    },
-                  ]);
-                  select(i);
-                } else {
-                  const next = schedule.filter((s) => s.day !== i);
-                  setSchedule(next);
-                  if (i === day) select(next[0]?.day ?? 1);
-                }
-              }}
-            />
-            {name}
-          </label>
-        ))}
-      </article>
+
+      <h3>Working hours</h3>
+      <label>
+        <input
+          type="checkbox"
+          checked={inheritOrg}
+          onChange={(e) => toggleInherit(e.target.checked)}
+        />{" "}
+        Use organization working hours
+      </label>
+
+      <div className="inline-days" role="group" aria-label="Service working days">
+        {dayOrder.map((i) => {
+          const orgRow = defaults.workingDays.find((w) => w.day === i);
+          const orgOpen = !!orgRow?.isOpen;
+          const checked = schedule.some((s) => s.day === i);
+          return (
+            <label key={i}>
+              <input
+                type="checkbox"
+                disabled={inheritOrg || !orgOpen}
+                checked={checked}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    setSchedule([
+                      ...schedule,
+                      {
+                        day: i,
+                        opens: (orgRow?.opens ?? defaults.opens).slice(0, 5),
+                        closes: (orgRow?.closes ?? defaults.closes).slice(0, 5),
+                        breaks: active?.breaks ? [...active.breaks] : [],
+                      },
+                    ]);
+                    select(i);
+                  } else {
+                    const next = schedule.filter((s) => s.day !== i);
+                    setSchedule(next);
+                    if (i === day) select(next[0]?.day ?? orgOpenDays[0]?.day ?? 1);
+                  }
+                }}
+              />
+              {days[i]}
+            </label>
+          );
+        })}
+      </div>
+
       {active ? (
         <>
           <label>
-            Editing hours for
+            Editing {inheritOrg ? "breaks" : "hours and breaks"} for
             <select
               value={day}
               onChange={(e) => select(Number(e.target.value))}
             >
-              {schedule.map((s) => (
-                <option key={s.day} value={s.day}>
-                  {days[s.day]}
-                </option>
-              ))}
+              {dayOrder
+                .filter((i) => schedule.some((s) => s.day === i))
+                .map((i) => (
+                  <option key={i} value={i}>
+                    {days[i]}
+                  </option>
+                ))}
             </select>
           </label>
+          {orgDay?.isOpen && (
+            <small className="field-hint">
+              Organization hours on {days[day]}:{" "}
+              {formatTime12h(orgDay.opens)} – {formatTime12h(orgDay.closes)}
+            </small>
+          )}
           <HoursEditor
             value={active}
+            hoursDisabled={inheritOrg}
             change={(patch) =>
               setSchedule(
                 schedule.map((s) => (s.day === day ? { ...s, ...patch } : s)),
@@ -228,24 +298,81 @@ function Editor({
             type="button"
             className="link"
             onClick={() =>
-              setSchedule(schedule.map((s) => ({ ...active, day: s.day })))
+              setSchedule(
+                schedule.map((s) =>
+                  inheritOrg
+                    ? { ...s, breaks: active.breaks.map((b) => ({ ...b })) }
+                    : {
+                        ...active,
+                        day: s.day,
+                        breaks: active.breaks.map((b) => ({ ...b })),
+                      },
+                ),
+              )
             }
           >
-            Apply hours and breaks to all selected days
+            {inheritOrg
+              ? "Apply breaks to all open days"
+              : "Apply hours and breaks to all selected days"}
           </button>
-          <p role="status">
-            {days[day]}: {preview}
-          </p>
+
+          <section className="capacity-preview" aria-label="Capacity preview">
+            <h4>Capacity preview ({days[day]})</h4>
+            {previewError ? (
+              <p role="alert">{previewError}</p>
+            ) : capacity ? (
+              <>
+                <div className="info-rows">
+                  <div>
+                    <span>Working time</span>
+                    <strong>{formatMinutes(capacity.totalMinutes)}</strong>
+                  </div>
+                  <div>
+                    <span>Total breaks</span>
+                    <strong>{formatMinutes(capacity.breakMinutes)}</strong>
+                  </div>
+                  <div>
+                    <span>Effective working time</span>
+                    <strong>{formatMinutes(capacity.working)}</strong>
+                  </div>
+                  <div>
+                    <span>Average duration</span>
+                    <strong>{formatMinutes(minutes)}</strong>
+                  </div>
+                  <div>
+                    <span>Capacity per counter</span>
+                    <strong>{capacity.capacity} customers</strong>
+                  </div>
+                  {capacity.total !== null && (
+                    <div>
+                      <span>Across active counters</span>
+                      <strong>{capacity.total} customers</strong>
+                    </div>
+                  )}
+                </div>
+                {limit > (capacity.total ?? capacity.capacity) && (
+                  <p className="warn-text">
+                    Daily token limit ({limit}) exceeds estimated capacity (
+                    {capacity.total ?? capacity.capacity}).
+                  </p>
+                )}
+              </>
+            ) : (
+              <p role="status">Calculating capacity…</p>
+            )}
+          </section>
         </>
       ) : (
-        <p>Select at least one day.</p>
+        <p>Select at least one working day.</p>
       )}
+
       <article>
-        <button disabled={!active}>Save service</button>
         <button className="link" type="button" onClick={cancel}>
           Cancel
         </button>
+        <button disabled={!active}>Save service</button>
       </article>
     </form>
   );
 }
+

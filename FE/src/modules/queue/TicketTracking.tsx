@@ -7,6 +7,8 @@ import {
 import {
   request,
   hubUrl,
+  formatMinutes,
+  formatTime12h,
   type Ticket,
   type Session,
   type BreakTime,
@@ -109,7 +111,6 @@ export default function TicketTracking({
     };
   }, [session, id, changed]);
   const t = snapshot?.token;
-  const time = (value: string) => value.slice(0, 5);
   return (
     <section className="live-ticket" aria-label="Ticket tracking">
       <article>
@@ -123,7 +124,8 @@ export default function TicketTracking({
           <div role="status">
             <p>
               {snapshot.serviceName} · {t.bookingDate}{" "}
-              {t.appointmentTime && time(t.appointmentTime)} {t.providerName}
+              {t.appointmentTime && formatTime12h(t.appointmentTime)}{" "}
+              {t.providerName}
             </p>
             <h2>{t.displayToken}</h2>
             <strong>
@@ -149,15 +151,15 @@ export default function TicketTracking({
                       ? "Unavailable"
                       : snapshot.approximateMinutes === 0
                         ? "Ready soon"
-                        : "~" + snapshot.approximateMinutes + " min"}
+                        : "~" + formatMinutes(snapshot.approximateMinutes)}
                   </b>
                 </span>
               </div>
             )}
             {snapshot.estimatedStart && (
               <p>
-                Estimated start: {time(snapshot.estimatedStart)} · Times may
-                change.
+                Expected service time: {formatTime12h(snapshot.estimatedStart)}{" "}
+                · Times may change.
               </p>
             )}
             {snapshot.notice && <p>{snapshot.notice}</p>}
@@ -170,14 +172,15 @@ export default function TicketTracking({
           ))}
           {snapshot.opens && snapshot.closes && (
             <p>
-              Service hours: {time(snapshot.opens)}–{time(snapshot.closes)}{" "}
-              (local)
+              Service hours: {formatTime12h(snapshot.opens)} –{" "}
+              {formatTime12h(snapshot.closes)} (local)
             </p>
           )}
           {snapshot.nextBreak && (
             <p>
-              {snapshot.nextBreak.name}: {time(snapshot.nextBreak.start)}–
-              {time(snapshot.nextBreak.end)}
+              Upcoming break ({snapshot.nextBreak.name}):{" "}
+              {formatTime12h(snapshot.nextBreak.start)} –{" "}
+              {formatTime12h(snapshot.nextBreak.end)}
             </p>
           )}
           <small>

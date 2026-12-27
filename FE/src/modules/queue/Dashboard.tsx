@@ -4,10 +4,14 @@ import { saveHours } from "../services/HoursEditor";
 import { useState, useEffect, useCallback } from "react";
 import {
   request,
+  formatMinutes,
+  formatTime12h,
   type Session,
   type Service,
   type Ticket,
   type Counter,
+  type Holiday,
+  type ProviderCatalog,
 } from "../../config/api";
 import { usePermissions, type Permissions } from "../../hooks/usePermissions";
 import Management from "../admin/Management";
@@ -72,6 +76,8 @@ function QueueWorkspace({
 }) {
   const [customer, setCustomer] = useState(!permissions.queue.canRead);
   const [remaining, setRemaining] = useState<number>();
+  const [catalogInfo, setCatalogInfo] = useState<ProviderCatalog | null>(null);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [time, setTime] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -130,6 +136,7 @@ function QueueWorkspace({
       setCatalogLoading(true);
       setCatalogError("");
       setRemaining(undefined);
+      setCatalogInfo(null);
       setCounters([]);
       if (!customer) setTickets([]);
       const list = await request<Service[]>("services", session);
@@ -139,10 +146,12 @@ function QueueWorkspace({
       const bookingWindow = await request<{
         today: string;
         lastDate: string;
+        holidays?: Holiday[];
       }>("services/booking-window", session);
       if (!active) return;
       setToday(bookingWindow.today);
       setLastDate(bookingWindow.lastDate);
+      setHolidays(bookingWindow.holidays ?? []);
       if (
         !date ||
         (date === today && today !== bookingWindow.today) ||
@@ -155,11 +164,12 @@ function QueueWorkspace({
       }
       if (customer) {
         if (!id) return;
-        const catalog = await request<{
-          remaining: number;
-          providers: Counter[];
-        }>("services/" + id + "/providers?date=" + date, session);
+        const catalog = await request<ProviderCatalog>(
+          "services/" + id + "/providers?date=" + date,
+          session,
+        );
         if (!active) return;
+        setCatalogInfo(catalog);
         setRemaining(catalog.remaining);
         setCounters(
           catalog.providers.map((c) => ({
@@ -378,6 +388,7 @@ function QueueWorkspace({
           {customer && permissions.bookings.canWrite && (
             <button
               disabled={
+                !catalogInfo?.isOpen ||
                 !remaining ||
                 !serviceId ||
                 !date ||
@@ -393,7 +404,7 @@ function QueueWorkspace({
                 })
               }
             >
-              Book appointment
+              Book token
             </button>
           )}
           {operate && counter && (
@@ -428,12 +439,94 @@ function QueueWorkspace({
             </button>
           )}
         </article>
-        {customer && choice !== 0 && !catalogLoading && !catalogError && (
-          <p>
-            {remaining
-              ? remaining + " bookings remaining for this date"
-              : "Closed or fully booked"}
-          </p>
+        {customer &&
+          !catalogLoading &&
+          (() => {
+            const matchedHoliday = holidays.find((h) => h.date === date);
+            return matchedHoliday ? (
+              <p className="holiday-banner" role="status">
+                Holiday on {date}: <strong>{matchedHoliday.name}</strong> —
+                booking is closed on this date.
+              </p>
+            ) : null;
+          })()}
+        {customer &&
+          choice !== 0 &&
+          !catalogLoading &&
+          !catalogError &&
+          catalogInfo && (
+            <section
+              className="availability-card"
+              aria-label="Service availability"
+            >
+              <h4>
+                {services.find((s) => s.serviceId === choice)?.name ??
+                  "Selected service"}
+              </h4>
+              {!catalogInfo.isOpen || catalogInfo.remaining === 0 ? (
+                <p role="status">
+                  {catalogInfo.reason ?? "Closed or fully booked for this date."}
+                </p>
+              ) : (
+                <div className="info-rows">
+                  {catalogInfo.opens && catalogInfo.closes && (
+                    <div>
+                      <span>Working hours</span>
+                      <strong>
+                        {formatTime12h(catalogInfo.opens)} –{" "}
+                        {formatTime12h(catalogInfo.closes)}
+                      </strong>
+                    </div>
+                  )}
+                  <div>
+                    <span>Average service time</span>
+                    <strong>{formatMinutes(catalogInfo.averageMinutes)}</strong>
+                  </div>
+                  {date === today && (
+                    <div>
+                      <span>People waiting</span>
+                      <strong>{catalogInfo.waitingCount}</strong>
+                    </div>
+                  )}
+                  <div>
+                    <span>Available counters</span>
+                    <strong>{catalogInfo.availableCounters}</strong>
+                  </div>
+                  {date === today && (
+                    <div>
+                      <span>Estimated wait</span>
+                      <strong>
+                        {catalogInfo.estimatedWaitMinutes === null
+                          ? "Unavailable"
+                          : catalogInfo.estimatedWaitMinutes === 0
+                            ? "Ready soon"
+                            : "~" +
+                              formatMinutes(catalogInfo.estimatedWaitMinutes)}
+                      </strong>
+                    </div>
+                  )}
+                  {catalogInfo.nextBreak && (
+                    <div>
+                      <span>Next break</span>
+                      <strong>
+                        {formatTime12h(catalogInfo.nextBreak.start)} –{" "}
+                        {formatTime12h(catalogInfo.nextBreak.end)}
+                      </strong>
+                    </div>
+                  )}
+                  <div>
+                    <span>Remaining tokens</span>
+                    <strong>{catalogInfo.remaining}</strong>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+        {customer && holidays.length > 0 && choice === 0 && (
+          <small className="field-hint">
+            Upcoming holidays:{" "}
+            {holidays.map((h) => `${h.name} (${h.date})`).join(", ")}
+          </small>
         )}
         {catalogError && <p role="alert">{catalogError}</p>}
         {catalogLoading && <p role="status">Loading services...</p>}

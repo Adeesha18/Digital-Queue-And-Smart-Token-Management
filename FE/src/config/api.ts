@@ -9,6 +9,13 @@ export type Hours = {
   closes: string;
   breaks: BreakTime[];
 };
+export type WorkingDay = {
+  day: number;
+  isOpen: boolean;
+  opens: string;
+  closes: string;
+};
+export type Holiday = { name: string; date: string };
 export type Organization = {
   name: string;
   category: string;
@@ -18,16 +25,20 @@ export type Organization = {
   email: string | null;
   timeZoneId: string;
   advanceDays: number;
-  defaultMinutes: number;
   padding: number;
   prefix: string;
   appointments: boolean;
   opens: string;
   closes: string;
-  holidays: string[];
+  workingDays: WorkingDay[];
+  holidays: Holiday[];
   version: string;
 };
-export type Settings = { settings: Organization; categories: string[] };
+export type Settings = {
+  settings: Organization;
+  categories: string[];
+  timeZones: string[];
+};
 export type Service = {
   serviceId: number;
   name: string;
@@ -36,11 +47,56 @@ export type Service = {
   schedule: Hours[];
   description: string | null;
   prefix: string | null;
-  estimatedDurationMinutes: number | null;
+  estimatedDurationMinutes: number;
+  inheritOrganizationHours: boolean;
   appointments: boolean;
   version: string;
   isActive: boolean;
 };
+export type ServicePerformance = {
+  serviceId: number;
+  name: string;
+  isActive: boolean;
+  configuredMinutes: number;
+  actualAverageMinutes: number | null;
+  sampleCount: number;
+  activeCounters: number;
+  waitingCount: number;
+};
+export type ProviderCatalog = {
+  today: string;
+  remaining: number;
+  isOpen: boolean;
+  holidayName: string | null;
+  reason: string | null;
+  opens: string | null;
+  closes: string | null;
+  averageMinutes: number;
+  waitingCount: number;
+  availableCounters: number;
+  estimatedWaitMinutes: number | null;
+  nextBreak: BreakTime | null;
+  providers: Counter[];
+};
+
+export function formatMinutes(totalMinutes: number): string {
+  const mins = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  if (hours === 0) return rest === 1 ? "1 minute" : `${rest} minutes`;
+  const hourLabel = hours === 1 ? "1 hour" : `${hours} hours`;
+  if (rest === 0) return hourLabel;
+  return `${hourLabel} ${rest === 1 ? "1 minute" : `${rest} minutes`}`;
+}
+
+export function formatTime12h(value: string): string {
+  const [hStr, mStr] = value.slice(0, 5).split(":");
+  const h = Number(hStr);
+  if (Number.isNaN(h)) return value.slice(0, 5);
+  const period = h >= 12 ? "PM" : "AM";
+  const hour12 = h % 12 || 12;
+  return `${String(hour12).padStart(2, "0")}:${mStr ?? "00"} ${period}`;
+}
 export type Ticket = {
   providerId: number | null;
   providerName: string | null;
