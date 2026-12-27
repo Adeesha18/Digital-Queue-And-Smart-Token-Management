@@ -1,6 +1,6 @@
 ---
 name: digital-queue-pr-review
-description: Review pull requests only in Digital Queue and Smart Token Management. Check Clean Code, SOLID, .NET 10 architecture, API and console compatibility, EF Core SQL Server migrations, authorization, FIFO concurrency, token lifecycle, reports and regression tests. Read-only; not for implementation or fixes.
+description: Review pull requests only in Digital Queue and Smart Token Management. Check Clean Code, SOLID, .NET 10 architecture, React client and API compatibility, EF Core SQL Server migrations, authorization, FIFO concurrency, token lifecycle, reports and validation evidence. Read-only; not for implementation or fixes.
 ---
 
 # Digital Queue and Smart Token Management PR Review
@@ -25,7 +25,7 @@ Review only. Do not edit files, apply migrations, provision accounts, change liv
 5. **Data:** inspect EF mappings, generated migrations, constraints, indexes and transaction boundaries.
 6. **Clean Code and SOLID:** identify conflicting rules, misplaced responsibilities and dependencies that create concrete risks.
 7. **Tests:** check negative cases, boundaries, rollback and concurrent requests using the right database provider.
-8. **Console:** trace menu input through HTTP to the displayed result, including expired sessions and failed requests.
+8. **Client compatibility:** trace React actions through HTTP to the displayed result, including expired sessions and failed requests. Check documented API operations independently of their UI coverage.
 
 ## Project overview
 
@@ -49,10 +49,10 @@ One facility offers several services, each with a weekly schedule, daily token c
 
 ### Architecture
 
-The .NET 10 [solution](../../../BE/DigitalQueue.slnx) contains four projects. Arrows below are dependencies, not additional application layers.
+The .NET 10 [solution](../../../BE/DigitalQueue.slnx) contains three projects. The React web client lives under FE and calls the API over HTTP.
 
 ~~~text
-DigitalQueue.ConsoleClient  -- HTTP REST / JSON + bearer JWT -->  DigitalQueue
+React web client (FE)       -- HTTP REST / JSON + bearer JWT -->  DigitalQueue
 DigitalQueue                -- project references --> DigitalQueue.Data + DigitalQueue.Common
 DigitalQueue.Data           -- project reference  --> DigitalQueue.Common
 DigitalQueue.Data           -- EF Core 10 Code First --> Microsoft SQL Server
@@ -60,17 +60,16 @@ DigitalQueue.Data           -- EF Core 10 Code First --> Microsoft SQL Server
 
 | Project | Responsibilities and review entry points |
 | --- | --- |
-| [DigitalQueue.ConsoleClient](../../../BE/DigitalQueue.ConsoleClient/) | Role menus collect input. [DigitalQueueApiClient](../../../BE/DigitalQueue.ConsoleClient/DigitalQueueApiClient.cs) owns HTTP, JSON, bearer state and errors. No references to API, EF or Data. |
 | [DigitalQueue](../../../BE/DigitalQueue/) | ASP.NET Core controllers bind feature DTOs and enforce route roles. Services implement use cases. [Program.cs](../../../BE/DigitalQueue/Program.cs) wires DI, JWT validation, MVC filters, exception handling and first-admin CLI mode. |
 | [DigitalQueue.Data](../../../BE/DigitalQueue.Data/) | Repository interfaces and implementations query and persist through one scoped [DbContext](../../../BE/DigitalQueue.Data/DigitalQueueDbContext.cs). Entity configurations define SQL mappings; generated migrations and snapshot track schema evolution. |
 | [DigitalQueue.Common](../../../BE/DigitalQueue.Common/) | Shared UserRole and TokenStatus enums. Check API JSON, persisted names, check constraints, filters and existing rows together when values change. |
 
 #### Request and transaction flow
 
-1. Trace menu input through the API client to the exact route, HTTP method and request DTO. Compare [client contracts](../../../BE/DigitalQueue.ConsoleClient/Models/) and [server contracts](../../../BE/DigitalQueue/Models/).
+1. Trace React input through the [request helper](../../../FE/src/config/api.ts) to the exact route, HTTP method and [server contract](../../../BE/DigitalQueue/Models/). The console client is retired. Token history and admin counter editing or reassignment remain supported through the API. Verify those routes with their authorization and validation rules.
 2. Follow JWT authentication, role authorization, model validation and [RequestTransaction](../../../BE/DigitalQueue/Services/RequestTransaction.cs). The current MVC filter opens a serializable transaction and checks the current account. A new endpoint outside MVC or a direct service call may bypass this protection.
 3. Trace controller -> service interface -> service -> repository interface -> EF query -> SQL constraint. Check [Rules and RequestScope](../../../BE/DigitalQueue/Services/Rules.cs) for facility time, assignment checks, activation and history updates. Some reads can activate bookings; do not assume GET is side-effect free.
-4. Follow SaveChanges through final commit, response serialization and console display. An intermediate save is not a commit. Check exceptions, cancellation, handled failures and non-success action results separately. A returned error result is not necessarily an exception.
+4. Follow SaveChanges through final commit, response serialization and client display. An intermediate save is not a commit. Check exceptions, cancellation, handled failures and non-success action results separately. A returned error result is not necessarily an exception.
 5. Check dependency lifetimes and registration. A second context, singleton holding scoped state or parallel operations on one context can break the transaction or mix users. Report architecture issues only when they cause a concrete defect.
 
 #### Data model: eight entities
@@ -132,7 +131,7 @@ Check the actual TokenStatus enum and transition logic. Verify legal edges, disa
 
 - Verify boundary booking dates, closed days, capacity zero and last remaining slot, duplicate requests, invalid roles and ownership, expired JWT, inactive staff, counter reassignment, concurrent calls, competing status changes and rollback.
 - Do not equate EF in-memory behavior with SQL Server transaction/locking correctness.
-- Preserve console/API compatibility: menu input, authorization errors, timeouts and failed network requests should not appear as success.
+- Preserve React client and API compatibility. Authorization errors, timeouts and failed network requests should surface as failures.
 
 ## Clean Code and SOLID review
 
@@ -140,7 +139,7 @@ Use these design principles as diagnostic tools for actual behavior risks; do no
 
 | Principle | What to inspect in this project | Example of an actionable defect |
 | --- | --- | --- |
-| Single responsibility | Controllers handle HTTP, services decide policy, repositories persist, menus present results. | A new controller action directly changes status and bypasses the history and occupancy updates used by other actions. |
+| Single responsibility | Controllers handle HTTP, services decide policy, repositories persist, and React presents results. | A new controller action directly changes status and bypasses the history and occupancy updates used by other actions. |
 | Open/closed | Check whether an extension preserves established workflows and uses the existing decision point. | A new booking path copies the capacity predicate but counts cancelled tokens, so availability and issuance disagree. |
 | Liskov substitution | Compare implementations against the same interface contract for ordering, scope, empty results, errors and transaction participation. | A replacement queue repository orders by issue timestamp instead of service/date token number, changing which customer is called. |
 | Interface segregation | Check whether consumers receive only the capabilities they need and whether every implementation can honor them. | A widened reporting interface forces a read-only provider to throw NotSupportedException on a reachable operation. |
@@ -150,7 +149,7 @@ Use these design principles as diagnostic tools for actual behavior risks; do no
 
 - **Names and types:** distinguish TokenId from TokenNumber, staff identity from customer ownership, and facility dates from UTC instants. Check positional arguments of the same type, nullable IDs, enum serialization, duration units and integer division.
 - **Cohesion and control flow:** trace every early return, switch arm and exception path. Look for side effects before validation, fall-through defaults that accept an unknown state, or success returned after a failed save. A long method alone is not a finding.
-- **Duplication and simplicity:** compare repeated authorization, capacity, status and time calculations across endpoints. Distinguish deliberate database backstops or console input checks from divergent business rules. Prefer the smallest correction; do not demand a new layer, interface per class or design pattern without a demonstrated need.
+- **Duplication and simplicity:** compare repeated authorization, capacity, status and time calculations across endpoints. Distinguish deliberate database backstops or client input checks from divergent business rules. Prefer the smallest correction; do not demand a new layer, interface per class or design pattern without a demonstrated need.
 - **State and encapsulation:** inspect mutable static fields, cached principals, shared headers, tracked entities returned as DTOs, and public setters bound from input. Check that one request or login cannot affect another.
 - **Async and resources:** follow CancellationToken propagation, disposal of HTTP responses and transactions, awaited persistence and exception preservation. Check sync-over-async, fire-and-forget work using disposed scoped services and retries after uncertain commits.
 - **Tests and readability:** check that tests describe a business outcome and fail on the old defect. Flag misleading comments, stale constants or confusing names only when they cause a concrete mistake. Do not report preferences about formatting, regions, file length or naming style.
@@ -166,7 +165,7 @@ dotnet build DigitalQueue.slnx --no-restore
 .tools/dotnet-ef migrations has-pending-model-changes --project DigitalQueue.Data --startup-project DigitalQueue --no-build
 ~~~
 
-The second command requires matching EF Core 10 tooling, a current build and private startup configuration. It checks model drift, not an applied database. Do not install tools, alter source, generate migrations or change a shared database to finish a review. Inspect available tests and CI results; do not assume a test project exists. Only use already-authorized isolated fixtures for stateful tests. Distinguish static reasoning, build results, HTTP tests, in-memory tests and real SQL Server concurrency evidence. Report skipped or blocked checks accurately.
+The second command requires matching EF Core 10 tooling, a current build and private startup configuration. It checks model drift, not an applied database. Do not install tools, alter source, generate migrations or change a shared database to finish a review. The SQL Server integration project and its GitHub Actions workflow have been retired. The backend README lists manual acceptance checks. Only use already-authorized isolated fixtures for stateful checks. Distinguish static reasoning, build results, HTTP tests, in-memory tests and real SQL Server concurrency evidence. Report skipped or blocked checks accurately.
 
 ## What to flag
 
@@ -176,7 +175,7 @@ Report only demonstrated problems introduced by the PR. Examples:
 - Two valid requests can consume the last slot twice, claim one token twice or leave an occupied counter without a live token.
 - A state change can commit without its audit event, or a failed operation can return success.
 - A migration removes an integrity constraint, destroys historical data or fails on existing rows.
-- A console contract change hides errors, displays stale account data or sends credentials to the wrong destination.
+- An API contract change hides errors in the React client, displays stale account data or sends credentials to the wrong destination.
 - A missing test leaves a specific changed behavior unverified, such as concurrent first issuance or cancellation racing a call.
 - Unrelated changes introduce a separate regression, expose a secret or materially complicate safe deployment.
 

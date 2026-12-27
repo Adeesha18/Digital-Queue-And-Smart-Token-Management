@@ -2,8 +2,10 @@
 
 [Backend setup](BE/README.md) | [Frontend setup](FE/README.md)
 
-- **BE/** contains the .NET 10 API, SQL Server data layer, console client and integration tests. Run backend commands from BE.
+- **BE/** contains the .NET 10 API, SQL Server data layer, and shared types. Run backend commands from BE.
 - **FE/** contains the React and TypeScript web client. From FE, run npm ci and npm run dev. The Vite proxy targets http://localhost:5000 by default.
+
+The React app is the supported client. The console client has been retired. Token history and administrator counter editing or reassignment are available through authenticated API endpoints documented in Swagger. The React app currently has no screens for those operations.
 
 ## Run locally (PowerShell)
 

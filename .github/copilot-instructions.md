@@ -6,7 +6,7 @@ When reviewing backend pull requests in this repository, apply the repository's 
 
 For backend pull requests on any target branch:
 - Review the actual merge-base diff and surrounding code, not just filenames or a successful build.
-- Prioritize authorization/ownership, service and staff-counter scope, booking limits, unique token sequences, FIFO ordering, competing calls, atomic transitions and audit history, migration safety, API-to-console compatibility, and regressions.
+- Prioritize authorization/ownership, service and staff-counter scope, booking limits, unique token sequences, FIFO ordering, competing calls, atomic transitions and audit history, migration safety, React client and API compatibility, and regressions.
 - Report only concrete, introduced, verifiable problems. Include severity (Critical/High/Medium/Low), the changed file and exact line, trigger, impact, and smallest corrective action. Do not fabricate line numbers or test results.
 - Follow the skill's advisory verdict and review-report format. Distinguish unknowns from proven defects.
 - Do not alter source code or data, apply migrations, approve or merge PRs on the reviewer's behalf.
