@@ -3,6 +3,9 @@ namespace DigitalQueue.Data.Entities;
 
 public sealed class Token
 {
+    public string? DisplayToken { get; set; }
+    public string? IssuedServiceName { get; set; }
+    public string? IssuedOrganizationName { get; set; }
     public Counter? Provider { get; set; }
     public long? ProviderId { get; set; }
     public TimeOnly? AppointmentTime { get; set; }

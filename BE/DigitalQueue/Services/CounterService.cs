@@ -1,6 +1,6 @@
 namespace DigitalQueue.Services;
 
-public sealed class CounterService(ICounterRepository counters, IServiceRepository services, RequestScope scope) : ICounterService
+public sealed class CounterService(ICounterRepository counters, IServiceRepository services, RequestScope scope, SettingsStore store, ServiceCalendar calendar) : ICounterService
 {
     public async Task<CounterInfo[]> Mine(CancellationToken ct)
     {
@@ -28,13 +28,41 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         return await Configure(Found(await counters.Find(counterId, ct)), null, request.IsActive, ct);
     }
 
+    public async Task<CounterInfo> Hours(long id, CounterHours input, CancellationToken ct)
+    {
+        var desk = Found(await counters.Find(id, ct));
+        await scope.CheckAccess(desk.ServiceId, id, ct);
+        var before = Info(desk);
+        SettingsStore.CheckVersion(desk.Version, input.Version);
+        Require(!desk.Tokens.Any(t => t.OccupiesCounter), "Complete the current ticket first.");
+        var service = Found(await services.Find(desk.ServiceId, ct));
+        var hoursChanged = input.Opens != desk.Opens || input.Closes != desk.Closes || !input.Breaks.SequenceEqual(desk.Breaks);
+        if (!scope.Admin)
+            Allowed(!hoursChanged);
+        Require(input.Opens.HasValue == input.Closes.HasValue, "Supply both counter hours or neither.", 400);
+        if (hoursChanged)
+            Window.Validate(input.Opens ?? TimeOnly.MinValue, input.Closes ?? new TimeOnly(23, 59), input.Breaks);
+        desk.Offline = input.Offline;
+        desk.Opens = input.Opens;
+        desk.Closes = input.Closes;
+        desk.Breaks = input.Breaks;
+        if (hoursChanged)
+            await store.ProtectAppointments(service, ct, desk);
+        store.Touch(desk);
+        await counters.Save(desk, ct);
+        await store.Audit($"Counter:{id}", before, Info(desk), ct);
+        return Info(desk);
+    }
+
     private static CounterInfo Info(Counter c)
     {
         var t = c.Tokens.SingleOrDefault(x => x.OccupiesCounter);
-        return new(c.CounterId, c.Name, c.ServiceId, c.IsActive, t?.TokenId, t?.TokenNumber, t?.BookingDate);
+        return new(c.CounterId, c.Name, c.ServiceId, c.IsActive, t?.TokenId, t?.TokenNumber, t?.BookingDate,
+            c.Offline, c.Opens, c.Closes, [.. c.Breaks], c.Version);
     }
     private async Task<CounterInfo> Configure(Counter c, CounterRequest? request, bool? active, CancellationToken ct)
     {
+        var before = Info(c);
         if (c.CounterId != 0)
         {
             Require(!await counters.Busy([c.CounterId], ct), "Counter busy.");
@@ -43,12 +71,15 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         }
         if (request != null)
         {
-            Require(Found(await services.Find(request.ServiceId, ct)).IsActive, "Service inactive.");
+            var target = Found(await services.Find(request.ServiceId, ct));
+            Require(target.IsActive, "Service inactive.");
+            calendar.ValidateCounter(target, c);
             c.Name = request.Name.Trim();
             c.ServiceId = request.ServiceId;
         }
         c.IsActive = active ?? c.IsActive;
         await counters.Save(c, ct);
+        await store.Audit($"Counter:{c.CounterId}", before, Info(c), ct);
         return Info(c);
     }
 }

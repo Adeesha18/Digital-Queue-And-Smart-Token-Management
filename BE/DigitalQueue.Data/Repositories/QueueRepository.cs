@@ -44,16 +44,30 @@ public sealed class QueueRepository(DigitalQueueDbContext db) : IQueueRepository
             .FirstOrDefaultAsync(ct);
     }
 
-    public Task<int> Ahead(Token token, CancellationToken ct)
-    {
-        var earlier = Waiting(token.ServiceId, token.BookingDate).Where(x => x.TokenNumber < token.TokenNumber);
-        if (token.ProviderId is long provider)
-            return earlier.CountAsync(x => x.ProviderId == null || x.ProviderId == provider, ct);
+    public Task<List<long?>> Ahead(Token token, CancellationToken ct) =>
+        EligibleWaiting(token.ServiceId, token.BookingDate)
+            .Where(x => x.TokenNumber < token.TokenNumber)
+            .OrderBy(x => x.TokenNumber)
+            .Select(x => x.ProviderId)
+            .ToListAsync(ct);
 
-        var eligibleCounters = db.Counters.Where(c => c.IsActive && c.ServiceId == token.ServiceId)
-            .Select(c => (long?)c.CounterId);
-        return earlier.CountAsync(x => x.ProviderId == null || eligibleCounters.Contains(x.ProviderId), ct);
-    }
+    public Task<List<long?>> WaitingQueue(long service, DateOnly date, CancellationToken ct) =>
+        EligibleWaiting(service, date)
+            .OrderBy(x => x.TokenNumber)
+            .Select(x => x.ProviderId)
+            .ToListAsync(ct);
+
+    public Task<Dictionary<long, int>> WaitingCounts(DateOnly date, CancellationToken ct) =>
+        db.Tokens
+            .Where(x => x.BookingDate == date && x.Status == TokenStatus.Waiting)
+            .GroupBy(x => x.ServiceId)
+            .Select(g => new { ServiceId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ServiceId, x => x.Count, ct);
+
+    private IQueryable<Token> EligibleWaiting(long service, DateOnly date) =>
+        Waiting(service, date)
+            .Where(x => x.ProviderId == null || db.Counters.Any(c => c.IsActive &&
+                c.ServiceId == service && c.CounterId == x.ProviderId));
 
     private IQueryable<Token> Waiting(long service, DateOnly date) => db.Tokens
             .Where(x => x.ServiceId == service && x.BookingDate == date && x.Status == TokenStatus.Waiting);

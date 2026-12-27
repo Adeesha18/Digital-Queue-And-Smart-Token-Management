@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
@@ -16,6 +16,22 @@ import "./style.css";
 
 function App() {
   const [session, setSession] = useState<Session>();
+  const [organization, setOrganization] = useState("Digital Queue");
+  useEffect(() => {
+    let active = true;
+    const load = () =>
+      request<{ name: string }>("organization")
+        .then((o) => {
+          if (active) setOrganization(o.name);
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener("organization-saved", load);
+    return () => {
+      active = false;
+      window.removeEventListener("organization-saved", load);
+    };
+  }, []);
   const [provider, setProvider] = useState(false);
   const [signup, setSignup] = useState(false);
   const [visible, show] = useState(false);
@@ -44,7 +60,7 @@ function App() {
         credentials,
       );
       if (provider && account.role === "Customer")
-        throw new Error("Use patient sign in for this account.");
+        throw new Error("Use customer sign in for this account.");
       setSession(account);
       show(false);
     } catch (e) {
@@ -58,7 +74,7 @@ function App() {
       <i>
         <Ticket />
       </i>
-      Digital Queue
+      {organization}
     </strong>
   );
   if (session)
@@ -103,7 +119,7 @@ function App() {
       <section>
         <form onSubmit={submit}>
           <nav className="portal" aria-label="Sign in portal">
-            {["Patient", "Provider / Admin"].map((name, i) => (
+            {["Customer", "Staff / Admin"].map((name, i) => (
               <button
                 key={name}
                 type="button"

@@ -2,15 +2,19 @@ namespace DigitalQueue.Services;
 
 public sealed class RequestScope(IHttpContextAccessor accessor, TimeZoneInfo zone, ICounterRepository counters, IQueueRepository queue)
 {
-    public DateOnly Today { get; } = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
-    public IEnumerable<TimeOnly> Slots(DateOnly date)
+    public DigitalQueue.Data.Entities.ServiceProvider Organization { get; private set; } = null!;
+    public DateTime LocalNow { get; private set; }
+    public DateOnly Today => DateOnly.FromDateTime(LocalNow);
+    public TimeOnly Now => TimeOnly.FromDateTime(LocalNow);
+    public DateOnly LastDate => Today.AddDays(Organization.AdvanceDays);
+
+    public void Initialize(DigitalQueue.Data.Entities.ServiceProvider organization)
     {
-        TimeOnly[] slots = [new(9, 0), new(9, 30), new(10, 0), new(10, 30), new(11, 0),
-            new(11, 30), new(12, 0), new(14, 0), new(14, 30), new(15, 0)];
-        return slots.Where(time => date > Today || (date == Today && time > Now));
+        Organization = organization;
+        LocalNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
+            organization.TimeZoneId is null ? zone : TimeZoneInfo.FindSystemTimeZoneById(organization.TimeZoneId));
     }
 
-    private TimeOnly Now => TimeOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
     public long Id => long.Parse(accessor.HttpContext!.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
     public bool Admin => accessor.HttpContext!.User.IsInRole(nameof(UserRole.Admin));
     public long? Staff => accessor.HttpContext!.User.IsInRole(nameof(UserRole.Staff)) ? Id : null;
@@ -35,5 +39,5 @@ public sealed class RequestScope(IHttpContextAccessor accessor, TimeZoneInfo zon
         if (due.Count > 0)
             await queue.Save(ct);
     }
-    public void ValidateDate(DateOnly date) => Require(date >= Today && date <= Today.AddDays(15), "Choose today through 15 days ahead.", 400);
+    public void ValidateDate(DateOnly date) => Require(date >= Today && date <= LastDate, "Date outside the booking window.", 400);
 }
