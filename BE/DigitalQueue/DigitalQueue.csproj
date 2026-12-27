@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Update="appsettings.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
-    <InternalsVisibleTo Include="DigitalQueue.IntegrationTests" />
     <ProjectReference Include="../DigitalQueue.Data/DigitalQueue.Data.csproj" />
     <ProjectReference Include="../DigitalQueue.Common/DigitalQueue.Common.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.5" PrivateAssets="all" />
