@@ -1,6 +1,6 @@
 # Digital Queue — Phase 1
 
-One facility, date-only bookings, SQL Server, .NET 10. The console uses HTTP only.
+One facility, date-only bookings, SQL Server, .NET 10.
 
 ```text
 DigitalQueue.slnx
@@ -10,8 +10,6 @@ DigitalQueue.Data/           Entities, Configurations, Repositories/Interfaces, 
                              DigitalQueueDbContext, Migrations
   references                 DigitalQueue.Common
 DigitalQueue.Common/         Enums (UserRole, TokenStatus)
-DigitalQueue.ConsoleClient/  Menus, Models, DigitalQueueApiClient, Program, settings
-  references                 no other project
 ```
 
 ## Local setup (PowerShell, from the BE folder)
@@ -91,13 +89,7 @@ try {
 dotnet run --project DigitalQueue --no-build
 ```
 
-Provisioning is a one-time CLI operation. Keep the API shell open. In a **second** terminal:
-
-```powershell
-dotnet run --project DigitalQueue.ConsoleClient --no-build
-```
-
-If you change `Urls` in the API settings, update `ApiBaseUrl` in the console client's appsettings.json to match and include the trailing `/api/`. Use HTTPS outside loopback. Changing the signing key invalidates existing JWTs. Environment variables and .NET user secrets in Development can override the API settings. Logout clears the local bearer header, and issued JWTs remain valid until they expire. Passwords are hashed with ASP.NET Core Identity.
+Provisioning is a one-time CLI operation. Changing the signing key invalidates existing JWTs. Environment variables and .NET user secrets in Development can override the API settings. Passwords are hashed with ASP.NET Core Identity.
 
 ## Test the API with Swagger
 
@@ -130,7 +122,7 @@ $env:DIGITALQUEUE_TEST_SQL = 'Server=localhost;Integrated Security=True;TrustSer
 dotnet test DigitalQueue.IntegrationTests
 ```
 
-On a fresh approved database, verify these with separate console sessions:
+On a fresh approved database, verify these with separate authenticated API sessions:
 
 - Reject invalid credentials, inactive accounts, customer role escalation, other customers' history and unassigned staff actions.
 - Test yesterday, today, +15, +16, closed days and duplicate bookings. Cancel and rebook: the next number increases. Restart the API and verify persistence.
@@ -142,7 +134,7 @@ On a fresh approved database, verify these with separate console sessions:
 
 Separate Level 1 smart-rule and queue-validation enhancements, holiday exceptions and missed-day automation require a later decision. Level 2 forecasting, analytics, priority, time slots, notifications, real-time push, multiple facilities and web/mobile clients are outside this phase. The four supplied Markdown documents define this implementation; the original PDF was not in the supplied folder.
 
-Suggested commit: `Implement Phase 1 digital queue API, SQL Server persistence and console client`
+Suggested commit: `Implement Phase 1 digital queue API and SQL Server persistence`
 
 Suggested PR: **Digital Queue: Phase 1 core application** — Adds authenticated customer, staff and admin workflows, atomic token allocation, FIFO processing, history, baseline estimates, daily reports and the initial EF migration. Include local SQL Server acceptance results before merge.
 
