@@ -1,3 +1,17 @@
+import {
+  roles,
+  sections,
+  type Section,
+  ticketStatus,
+  statusOptions,
+  cancellableStatuses,
+  clock,
+  defaults,
+  limits,
+  timingMs,
+  messages,
+} from "../../config/constants";
+import { routes } from "../../config/apiurl";
 import OrganizationSettings from "../admin/OrganizationSettings";
 import TicketTracking from "./TicketTracking";
 import { saveHours } from "../services/HoursEditor";
@@ -17,7 +31,7 @@ import { usePermissions, type Permissions } from "../../hooks/usePermissions";
 import Management from "../admin/Management";
 
 export default function Dashboard({ session }: { session: Session }) {
-  const [tab, setTab] = useState("Queue");
+  const [tab, setTab] = useState<Section>(sections.queue);
   const { permissions, error, retry } = usePermissions(session);
   if (error)
     return (
@@ -28,14 +42,14 @@ export default function Dashboard({ session }: { session: Session }) {
     );
   if (!permissions) return <p>Loading permissions...</p>;
   if (!permissions.services.canRead) return <p>Access denied.</p>;
-  const tabs = ["Queue"];
-  if (session.role === "Admin") tabs.push("Organization");
+  const tabs: Section[] = [sections.queue];
+  if (session.role === roles.admin) tabs.push(sections.organization);
   if (permissions.services.canWrite || permissions.services.canUpdate)
-    tabs.push("Services");
+    tabs.push(sections.services);
   if (permissions.counters.canRead && permissions.counters.canWrite)
-    tabs.push("Counters");
+    tabs.push(sections.counters);
   if (permissions.staff.canRead && permissions.counters.canRead)
-    tabs.push("Staff");
+    tabs.push(sections.staff);
   return (
     <>
       {tabs.length > 1 && (
@@ -51,9 +65,9 @@ export default function Dashboard({ session }: { session: Session }) {
           ))}
         </nav>
       )}
-      {tab === "Organization" && session.role === "Admin" ? (
+      {tab === sections.organization && session.role === roles.admin ? (
         <OrganizationSettings session={session} />
-      ) : tab === "Queue" || !tabs.includes(tab) ? (
+      ) : tab === sections.queue || !tabs.includes(tab) ? (
         <QueueWorkspace session={session} permissions={permissions} />
       ) : (
         <Management
@@ -94,7 +108,7 @@ function QueueWorkspace({
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [choice, select] = useState(0);
   const [date, setDate] = useState(() => (customer ? "" : today));
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState<number>(defaults.firstPage);
   const [revision, refresh] = useState(0);
   const [error, setError] = useState("");
   const [message, notify] = useState("");
@@ -103,7 +117,7 @@ function QueueWorkspace({
   const [catalogError, setCatalogError] = useState("");
   const [ticketsLoading, setTicketsLoading] = useState(false);
   const [ticketsError, setTicketsError] = useState("");
-  const queuePage = customer ? 1 : page;
+  const queuePage = customer ? defaults.firstPage : page;
   const counter = counters.find(
     (c) => c.counterId === counterId && c.serviceId === choice,
   );
@@ -114,7 +128,7 @@ function QueueWorkspace({
     let active = true;
     setTicketsLoading(true);
     setTicketsError("");
-    request<Ticket[]>("tokens/me?page=" + page, session)
+    request<Ticket[]>(routes.myTokens(page), session)
       .then((rows) => {
         if (active) setTickets(rows);
       })
@@ -139,7 +153,7 @@ function QueueWorkspace({
       setCatalogInfo(null);
       setCounters([]);
       if (!customer) setTickets([]);
-      const list = await request<Service[]>("services", session);
+      const list = await request<Service[]>(routes.services, session);
       if (!active) return;
       setServices(list);
       const id = list.find((s) => s.serviceId === choice)?.serviceId;
@@ -147,7 +161,7 @@ function QueueWorkspace({
         today: string;
         lastDate: string;
         holidays?: Holiday[];
-      }>("services/booking-window", session);
+      }>(routes.bookingWindow, session);
       if (!active) return;
       setToday(bookingWindow.today);
       setLastDate(bookingWindow.lastDate);
@@ -165,7 +179,7 @@ function QueueWorkspace({
       if (customer) {
         if (!id) return;
         const catalog = await request<ProviderCatalog>(
-          "services/" + id + "/providers?date=" + date,
+          routes.providers(id, date),
           session,
         );
         if (!active) return;
@@ -182,25 +196,20 @@ function QueueWorkspace({
       }
       if (id && permissions.counters.canRead) {
         const desks = await request<Counter[]>(
-          "services/" + id + "/counters",
+          routes.serviceCounters(id),
           session,
         );
         if (!active) return;
         setCounters(desks);
       }
-      const path = id
-        ? "services/" + id + "/queue?date=" + date + "&page=" + queuePage
-        : null;
+      const path = id ? routes.queue(id, date, queuePage) : null;
       const rows = path ? await request<Ticket[]>(path, session) : [];
       if (active) setTickets(rows);
       if (permissions.reports.canRead && date) {
         const summary = await request<{
           totalIssued: number;
           counts: Record<string, number>;
-        }>(
-          "reports/daily?date=" + date + (id ? "&serviceId=" + id : ""),
-          session,
-        );
+        }>(routes.dailyReport(date, id), session);
         if (active) setReport(summary);
       }
     }
@@ -243,7 +252,7 @@ function QueueWorkspace({
         !document.activeElement?.matches("input,select,textarea")
       )
         refresh((n) => n + 1);
-    }, 30000);
+    }, timingMs.dashboardRefresh);
     return () => clearInterval(timer);
   }, [busy, customer, choice]);
 
@@ -262,9 +271,9 @@ function QueueWorkspace({
   function post(path: string, body: object = {}) {
     return run(async () => {
       const ticket = await request<Ticket>(path, session, body);
-      setPage(1);
+      setPage(defaults.firstPage);
       refresh((n) => n + 1);
-      if (customer && path === "tokens") track(ticket.tokenId);
+      if (customer && path === routes.tokens) track(ticket.tokenId);
       return "Token #" + ticket.displayToken + " · " + ticket.status;
     });
   }
@@ -275,7 +284,7 @@ function QueueWorkspace({
       <p className="eyebrow">
         {customer
           ? "Customer portal"
-          : session.role === "Staff"
+          : session.role === roles.staff
             ? "Staff portal"
             : "Administration"}{" "}
         &middot; {session.role}
@@ -303,7 +312,7 @@ function QueueWorkspace({
             setTicketsError("");
             setCustomer(!customer);
             select(0);
-            setPage(1);
+            setPage(defaults.firstPage);
             setCounterId(0);
             notify("");
           }}
@@ -321,7 +330,7 @@ function QueueWorkspace({
               setTime("");
               select(Number(e.target.value));
               setCounterId(0);
-              if (!customer) setPage(1);
+              if (!customer) setPage(defaults.firstPage);
               notify("");
             }}
           >
@@ -367,7 +376,7 @@ function QueueWorkspace({
               </option>
               {counter.slots?.map((slot) => (
                 <option key={slot} value={slot}>
-                  {slot.slice(0, 5)}
+                  {slot.slice(0, clock.timeLength)}
                 </option>
               ))}
             </select>
@@ -381,7 +390,7 @@ function QueueWorkspace({
             onChange={(e) => {
               setTime("");
               setDate(e.target.value);
-              if (!customer) setPage(1);
+              if (!customer) setPage(defaults.firstPage);
               notify("");
             }}
           />
@@ -395,7 +404,7 @@ function QueueWorkspace({
                 (!!counter && !counter.slots?.includes(time))
               }
               onClick={() =>
-                post("tokens", {
+                post(routes.tokens, {
                   serviceId,
                   bookingDate: date,
                   ...(counter
@@ -433,7 +442,7 @@ function QueueWorkspace({
                 !!counter.currentTokenId ||
                 date !== today
               }
-              onClick={() => post("counters/" + counterId + "/call-next")}
+              onClick={() => post(routes.callNext(counterId))}
             >
               Call next
             </button>
@@ -465,7 +474,8 @@ function QueueWorkspace({
               </h4>
               {!catalogInfo.isOpen || catalogInfo.remaining === 0 ? (
                 <p role="status">
-                  {catalogInfo.reason ?? "Closed or fully booked for this date."}
+                  {catalogInfo.reason ??
+                    "Closed or fully booked for this date."}
                 </p>
               ) : (
                 <div className="info-rows">
@@ -573,15 +583,7 @@ function QueueWorkspace({
             onChange={(e) => setStatus(e.target.value)}
           >
             <option value="">All statuses</option>
-            {[
-              "Booked",
-              "Waiting",
-              "Called",
-              "InService",
-              "Completed",
-              "Skipped",
-              "Cancelled",
-            ].map((s) => (
+            {statusOptions.map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
@@ -617,7 +619,6 @@ function QueueWorkspace({
                 .includes(search.trim().toLowerCase()),
           )
           .map((t) => {
-            const path = "tokens/" + t.tokenId + "/";
             const assigned = operate && counter?.currentTokenId === t.tokenId;
             return (
               <article key={t.tokenId}>
@@ -627,7 +628,8 @@ function QueueWorkspace({
                     services.find((s) => s.serviceId === t.serviceId)?.name}
                   <br />
                   <small>
-                    {t.bookingDate} {t.appointmentTime?.slice(0, 5)}{" "}
+                    {t.bookingDate}{" "}
+                    {t.appointmentTime?.slice(0, clock.timeLength)}{" "}
                     {t.providerName ??
                       counters.find((c) => c.counterId === t.providerId)?.name}
                   </small>
@@ -642,38 +644,44 @@ function QueueWorkspace({
                   </button>
                 )}
                 {permissions.bookings.canDelete &&
-                  ["Booked", "Waiting"].includes(t.status) && (
+                  cancellableStatuses.includes(t.status) && (
                     <button
                       className="link"
                       onClick={() => {
                         if (!customer) {
-                          const reason = prompt("Reason for cancellation");
-                          if (reason?.trim()) post(path + "cancel", { reason });
+                          const reason = prompt(messages.cancelReason);
+                          if (reason?.trim())
+                            post(routes.cancel(t.tokenId), { reason });
                           return;
                         }
-                        if (confirm("Cancel token #" + t.displayToken + "?"))
-                          post(path + "cancel");
+                        if (
+                          confirm(messages.confirmCancellation(t.displayToken))
+                        )
+                          post(routes.cancel(t.tokenId));
                       }}
                     >
                       Cancel
                     </button>
                   )}
-                {assigned && t.status === "Called" && (
+                {assigned && t.status === ticketStatus.called && (
                   <>
-                    <button onClick={() => post(path + "start")}>Start</button>
+                    <button onClick={() => post(routes.start(t.tokenId))}>
+                      Start
+                    </button>
                     <button
                       className="link"
                       onClick={() => {
-                        const reason = prompt("Reason for skipping");
-                        if (reason?.trim()) post(path + "skip", { reason });
+                        const reason = prompt(messages.skipReason);
+                        if (reason?.trim())
+                          post(routes.skip(t.tokenId), { reason });
                       }}
                     >
                       Skip
                     </button>
                   </>
                 )}
-                {assigned && t.status === "InService" && (
-                  <button onClick={() => post(path + "complete")}>
+                {assigned && t.status === ticketStatus.inService && (
+                  <button onClick={() => post(routes.complete(t.tokenId))}>
                     Complete
                   </button>
                 )}
@@ -681,7 +689,7 @@ function QueueWorkspace({
             );
           })}
         <header>
-          {page > 1 && (
+          {page > defaults.firstPage && (
             <button
               disabled={customer && ticketsLoading}
               onClick={() => setPage(page - 1)}
@@ -689,7 +697,7 @@ function QueueWorkspace({
               Previous
             </button>
           )}
-          {tickets.length === 50 && (
+          {tickets.length === limits.pageSize && (
             <button
               disabled={customer && ticketsLoading}
               onClick={() => setPage(page + 1)}

@@ -1,3 +1,4 @@
+import { routes } from "../config/apiurl";
 import { useEffect, useState } from "react";
 import { request, type Session } from "../config/api";
 
@@ -21,7 +22,7 @@ export function usePermissions(session: Session) {
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let active = true;
-    request<Permissions>("permissions/me", session)
+    request<Permissions>(routes.permissions, session)
       .then((permissions) => {
         if (active) setResult({ session, permissions });
       })

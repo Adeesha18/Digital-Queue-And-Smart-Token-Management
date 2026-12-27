@@ -1,3 +1,10 @@
+import {
+  ticketStatus,
+  timingMs,
+  queueChangedEvent,
+  connectionState,
+} from "../../config/constants";
+import { routes, queueHubUrl } from "../../config/apiurl";
 import { useEffect, useState } from "react";
 import {
   HubConnectionBuilder,
@@ -6,7 +13,6 @@ import {
 } from "@microsoft/signalr";
 import {
   request,
-  hubUrl,
   formatMinutes,
   formatTime12h,
   type Ticket,
@@ -43,14 +49,16 @@ export default function TicketTracking({
   changed: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<Tracking>();
-  const [connection, setConnection] = useState("Connecting");
+  const [connection, setConnection] = useState<string>(
+    connectionState.connecting,
+  );
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true,
       sequence = 0;
     let retry: ReturnType<typeof setTimeout>;
     const hub = new HubConnectionBuilder()
-      .withUrl(hubUrl, {
+      .withUrl(queueHubUrl(), {
         accessTokenFactory: () => session.accessToken,
         transport: HttpTransportType.LongPolling,
       })
@@ -60,10 +68,7 @@ export default function TicketTracking({
     async function update() {
       const current = ++sequence;
       try {
-        const result = await request<Tracking>(
-          "tokens/" + id + "/position",
-          session,
-        );
+        const result = await request<Tracking>(routes.position(id), session);
         if (active && sequence === current) {
           setSnapshot(result);
           setError("");
@@ -77,30 +82,30 @@ export default function TicketTracking({
     }
     function sync() {
       if (active) {
-        setConnection("Live");
+        setConnection(connectionState.live);
         void update();
         changed();
       }
     }
     function offline() {
       if (active) {
-        setConnection("Offline · polling");
+        setConnection(connectionState.polling);
         clearTimeout(retry);
-        retry = setTimeout(connect, 10000);
+        retry = setTimeout(connect, timingMs.reconnect);
       }
     }
     function connect() {
       if (active) hub.start().then(sync).catch(offline);
     }
-    hub.on("QueueChanged", sync);
+    hub.on(queueChangedEvent, sync);
     hub.onreconnecting(() => {
-      if (active) setConnection("Reconnecting");
+      if (active) setConnection(connectionState.reconnecting);
     });
     hub.onreconnected(sync);
     hub.onclose(offline);
     connect();
     void update();
-    const timer = setInterval(update, 15000);
+    const timer = setInterval(update, timingMs.trackingRefresh);
     window.addEventListener("online", update);
     return () => {
       active = false;
@@ -115,7 +120,7 @@ export default function TicketTracking({
     <section className="live-ticket" aria-label="Ticket tracking">
       <article>
         <strong>{snapshot?.organizationName}</strong>
-        <small>{error ? "Offline" : connection}</small>
+        <small>{error ? connectionState.offline : connection}</small>
       </article>
       {error ? (
         <p role="alert">{error}</p>
@@ -129,11 +134,11 @@ export default function TicketTracking({
             </p>
             <h2>{t.displayToken}</h2>
             <strong>
-              {t.status === "Called"
+              {t.status === ticketStatus.called
                 ? "Your turn — proceed to " + snapshot.counterName
                 : t.status}
             </strong>
-            {t.status !== "Called" && snapshot.counterName && (
+            {t.status !== ticketStatus.called && snapshot.counterName && (
               <p>Assigned counter: {snapshot.counterName}</p>
             )}
             {snapshot.position !== null && (
@@ -166,8 +171,10 @@ export default function TicketTracking({
           </div>
           {snapshot.currentlyServing.map((c) => (
             <p key={c.counter + c.displayToken}>
-              {c.status === "Called" ? "Called" : "Currently serving"} ·{" "}
-              {c.counter}: <b>{c.displayToken}</b>
+              {c.status === ticketStatus.called
+                ? ticketStatus.called
+                : "Currently serving"}{" "}
+              · {c.counter}: <b>{c.displayToken}</b>
             </p>
           ))}
           {snapshot.opens && snapshot.closes && (

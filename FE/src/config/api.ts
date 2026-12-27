@@ -1,5 +1,14 @@
+import {
+  type Role,
+  clock,
+  methods,
+  jsonContentType,
+  messages,
+} from "./constants";
+import { apiUrl } from "./apiurl";
+
 export type Session = {
-  role: "Customer" | "Admin" | "Staff";
+  role: Role;
   accessToken: string;
 };
 export type BreakTime = { name: string; start: string; end: string };
@@ -36,7 +45,6 @@ export type Organization = {
 };
 export type Settings = {
   settings: Organization;
-  categories: string[];
   timeZones: string[];
 };
 export type Service = {
@@ -81,8 +89,8 @@ export type ProviderCatalog = {
 
 export function formatMinutes(totalMinutes: number): string {
   const mins = Math.max(0, Math.round(totalMinutes));
-  const hours = Math.floor(mins / 60);
-  const rest = mins % 60;
+  const hours = Math.floor(mins / clock.minutesPerHour);
+  const rest = mins % clock.minutesPerHour;
   if (hours === 0) return rest === 1 ? "1 minute" : `${rest} minutes`;
   const hourLabel = hours === 1 ? "1 hour" : `${hours} hours`;
   if (rest === 0) return hourLabel;
@@ -90,12 +98,12 @@ export function formatMinutes(totalMinutes: number): string {
 }
 
 export function formatTime12h(value: string): string {
-  const [hStr, mStr] = value.slice(0, 5).split(":");
+  const [hStr, mStr] = value.slice(0, clock.timeLength).split(":");
   const h = Number(hStr);
-  if (Number.isNaN(h)) return value.slice(0, 5);
-  const period = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 || 12;
-  return `${String(hour12).padStart(2, "0")}:${mStr ?? "00"} ${period}`;
+  if (Number.isNaN(h)) return value.slice(0, clock.timeLength);
+  const period = h >= clock.halfDayHours ? "PM" : "AM";
+  const hour12 = h % clock.halfDayHours || clock.halfDayHours;
+  return `${String(hour12).padStart(clock.digits, "0")}:${mStr ?? "00"} ${period}`;
 }
 export type Ticket = {
   providerId: number | null;
@@ -124,25 +132,17 @@ export type Counter = {
   isActive: boolean;
 };
 
-export const apiBase = (import.meta.env.VITE_API_BASE_URL || "/api").replace(
-  /\/$/,
-  "",
-);
-export const hubUrl =
-  import.meta.env.VITE_QUEUE_HUB_URL ||
-  new URL("/hubs/queue", new URL(apiBase, location.origin)).href;
-
 export async function request<T>(
   path: string,
   session?: Session,
   body?: object,
-  method = body ? "POST" : "GET",
+  method: string = body ? methods.post : methods.get,
 ): Promise<T> {
-  const response = await fetch(apiBase + "/" + path, {
+  const response = await fetch(apiUrl(path), {
     method,
     headers: {
       ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
-      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(body ? { "Content-Type": jsonContentType } : {}),
     },
     body: JSON.stringify(body),
   });
@@ -153,7 +153,7 @@ export async function request<T>(
         .flat()
         .join(" ") ||
         data?.title ||
-        "Cannot reach Digital Queue. Check the API server.",
+        messages.apiUnavailable,
     );
   return data;
 }

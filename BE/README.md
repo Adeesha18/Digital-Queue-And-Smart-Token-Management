@@ -14,7 +14,14 @@ DigitalQueue.Common/         Enums (UserRole, TokenStatus)
 
 ## Local setup on Windows
 
-Install the .NET 10 SDK and SQL Server. Open PowerShell at the repository root and run `Set-Location BE`. Run the commands below from that folder.
+Install the .NET 10 SDK, SQL Server and Node.js 24. In the first PowerShell terminal, start at the repository root. Install frontend dependencies before the first migration because the migration script builds both applications and stops if either build fails.
+
+```powershell
+npm.cmd --prefix FE ci
+Set-Location BE
+```
+
+Run the remaining backend commands from this folder.
 
 ### Configure the API
 
@@ -54,14 +61,24 @@ if (!(Test-Path .\.tools\dotnet-ef.exe)) {
 .\.tools\dotnet-ef.exe dbcontext info --no-build --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
-Confirm the server and database shown by `dbcontext info`. To create or update that local database and then check migration status, run the following commands.
+Confirm the server and database shown by `dbcontext info`. For an existing database, check for pending migrations first:
 
 ```powershell
-.\.tools\dotnet-ef.exe database update --no-build --project DigitalQueue.Data --startup-project DigitalQueue
+.\.tools\dotnet-ef.exe migrations list --no-build --project DigitalQueue.Data --startup-project DigitalQueue
+```
+
+To skip demo services, set `$env:SeedDemo = "false"` before the first update.
+
+For a new database or pending migrations, run the update and verify the result.
+
+```powershell
+.\Migrate.ps1 Update
 .\.tools\dotnet-ef.exe migrations list --no-build --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
 A successful migration list should show no entries marked `(Pending)`. If EF reports that it cannot access the database, check that SQL Server is running, the server name matches the instance, and your Windows account has access. `dbcontext info` displays the configured target without testing connectivity.
+
+**SQL Server error 53 or Named Pipes error 40:** `dbcontext info` shows configuration, not proof of connectivity. Check that SQL Server is running and the server name matches the instance hosting your database. Use `localhost` for the default SQL Server instance. SQL Server Express LocalDB is separate: its default instance is `(localdb)\MSSQLLocalDB`, not `LocalDB`.
 
 ### Create the first administrator
 
@@ -87,6 +104,8 @@ When the command prints `Administrator created.`, clear `Admin:Password` in `app
 dotnet run --project DigitalQueue --launch-profile DigitalQueue
 ```
 
+Leave the API running on [localhost:5000](http://localhost:5000) and [start the frontend](../FE/README.md#local-setup) in a second terminal. Create staff accounts from the admin portal.
+
 Open [Swagger UI](http://localhost:5000/swagger/index.html). Use the admin email and password with `POST /api/auth/login`, then paste the returned `accessToken` into **Authorize**.
 
 ### Generate a migration after model changes
@@ -94,8 +113,10 @@ Open [Swagger UI](http://localhost:5000/swagger/index.html). Use the admin email
 Choose a descriptive migration name and review the generated files before applying the migration. The existing migrations are sufficient for a fresh setup. The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks the schema used to generate the next migration.
 
 ```powershell
-.\.tools\dotnet-ef.exe migrations add DescribeYourModelChange --project DigitalQueue.Data --startup-project DigitalQueue
+.\Migrate.ps1 Add -Name DescribeYourModelChange
 ```
+
+Run `.\Migrate.ps1 Check` to build the backend solution and frontend without invoking EF. After reviewing a generated migration, run `.\Migrate.ps1 Update` to rebuild both projects and apply it. Either build failing stops the command before EF runs.
 
 ### Starter services and counters
 

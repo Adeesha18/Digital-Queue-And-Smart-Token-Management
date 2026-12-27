@@ -1,3 +1,5 @@
+import { sections, limits, methods, messages } from "../../config/constants";
+import { routes } from "../../config/apiurl";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   request,
@@ -34,29 +36,35 @@ export default function Management({ tab, session, permissions }: Props) {
   const [failed, setFailed] = useState(false);
   const service = services.find((s) => s.serviceId === selected);
   const person = staff.find((s) => s.userId === selected);
-  const access = tab === "Staff" ? permissions.staff : permissions.counters;
+  const access =
+    tab === sections.staff ? permissions.staff : permissions.counters;
 
   useEffect(() => {
     let active = true;
     async function load() {
-      const list = await request<Service[]>("services", session);
+      const list = await request<Service[]>(routes.services, session);
       if (!active) return;
       const desks =
-        tab === "Staff"
+        tab === sections.staff
           ? list
-          : tab === "Counters"
+          : tab === sections.counters
             ? list.filter((s) => s.serviceId === selected)
             : [];
       const groups = await Promise.all(
         desks.map((s) =>
-          request<Counter[]>("services/" + s.serviceId + "/counters", session),
+          request<Counter[]>(routes.serviceCounters(s.serviceId), session),
         ),
       );
       const people =
-        tab === "Staff" ? await request<Staff[]>("staff", session) : [];
+        tab === sections.staff
+          ? await request<Staff[]>(routes.staff, session)
+          : [];
       const metrics =
-        tab === "Services" && permissions.services.canWrite
-          ? await request<ServicePerformance[]>("services/performance", session).catch(() => [])
+        tab === sections.services && permissions.services.canWrite
+          ? await request<ServicePerformance[]>(
+              routes.performance,
+              session,
+            ).catch(() => [])
           : [];
       if (!active) return;
       setServices(list);
@@ -75,7 +83,7 @@ export default function Management({ tab, session, permissions }: Props) {
     return () => {
       active = false;
     };
-  }, [session, revision, tab, tab === "Counters" ? selected : 0]);
+  }, [session, revision, tab, tab === sections.counters ? selected : 0]);
 
   function refresh(id: number, message: string) {
     select(id);
@@ -88,14 +96,14 @@ export default function Management({ tab, session, permissions }: Props) {
   function choose(id: number) {
     setError("");
     setNotice("");
-    if (tab === "Counters") setLoading(true);
+    if (tab === sections.counters) setLoading(true);
     select(id);
   }
   async function save(
     path: string,
     body: object,
     message: string,
-    method = "POST",
+    method: string = methods.post,
   ) {
     setSaving(true);
     setError("");
@@ -119,29 +127,29 @@ export default function Management({ tab, session, permissions }: Props) {
       active &&
       !confirm(
         "Deactivate this " +
-          (tab === "Staff" ? "staff account" : "counter") +
+          (tab === sections.staff ? "staff account" : "counter") +
           "?",
       )
     )
       return;
     save(
-      path + "/status",
+      path,
       { isActive: !active },
-      active ? "Deactivated." : "Reactivated.",
-      "PATCH",
+      active ? messages.deactivated : messages.reactivated,
+      methods.patch,
     );
   }
   function createStaff(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
     save(
-      "staff",
+      routes.staff,
       {
         name: fields.get("name"),
         email: fields.get("email"),
         password: fields.get("password"),
       },
-      "Staff created. Select counters below to grant access.",
+      messages.staffCreated,
     );
   }
   function assign(e: FormEvent<HTMLFormElement>) {
@@ -161,10 +169,10 @@ export default function Management({ tab, session, permissions }: Props) {
     )
       return;
     save(
-      "staff/" + person.userId + "/counters",
+      routes.staffCounters(person.userId),
       { counterIds },
-      "Assignments saved.",
-      "PUT",
+      messages.assignmentsSaved,
+      methods.put,
     );
   }
   return (
@@ -179,7 +187,7 @@ export default function Management({ tab, session, permissions }: Props) {
       ) : (
         !loading && (
           <fieldset disabled={saving}>
-            {tab !== "Staff" && (
+            {tab !== sections.staff && (
               <label>
                 Service
                 <select
@@ -196,19 +204,14 @@ export default function Management({ tab, session, permissions }: Props) {
                 </select>
               </label>
             )}
-            {tab === "Services" && (
+            {tab === sections.services && (
               <>
                 <ServiceEditor
                   key={selected}
                   session={session}
                   service={service}
                   access={permissions.services}
-                  saved={(id) =>
-                    refresh(
-                      id,
-                      "Service saved. Manage its providers in Counters.",
-                    )
-                  }
+                  saved={(id) => refresh(id, messages.serviceSaved)}
                 />
                 {performance.length > 0 && (
                   <section aria-label="Service performance">
@@ -239,7 +242,7 @@ export default function Management({ tab, session, permissions }: Props) {
                               <td>
                                 {row.actualAverageMinutes !== null
                                   ? `${row.actualAverageMinutes} min`
-                                  : `— (${row.sampleCount}/5 samples)`}
+                                  : `— (${row.sampleCount}/${limits.minimumSamples} samples)`}
                               </td>
                               <td>{row.activeCounters}</td>
                               <td>{row.waitingCount}</td>
@@ -252,7 +255,7 @@ export default function Management({ tab, session, permissions }: Props) {
                 )}
               </>
             )}
-            {tab === "Counters" &&
+            {tab === sections.counters &&
               (!service ? (
                 <p>
                   Select a service to view its counters. Create a service first
@@ -267,9 +270,9 @@ export default function Management({ tab, session, permissions }: Props) {
                         e.preventDefault();
                         const name = new FormData(e.currentTarget).get("name");
                         save(
-                          "counters",
+                          routes.counters,
                           { name, serviceId: selected },
-                          "Counter created. Assign it to a team member in Staff.",
+                          messages.counterCreated,
                         );
                       }}
                     >
@@ -278,7 +281,7 @@ export default function Management({ tab, session, permissions }: Props) {
                         <input
                           name="name"
                           required
-                          maxLength={100}
+                          maxLength={limits.counterName}
                           pattern=".*\S.*"
                         />
                       </label>
@@ -299,9 +302,7 @@ export default function Management({ tab, session, permissions }: Props) {
                           key={c.version}
                           session={session}
                           counter={c}
-                          saved={() =>
-                            refresh(selected, "Counter hours saved.")
-                          }
+                          saved={() => refresh(selected, messages.hoursSaved)}
                         />
                       )}
                       <span>{c.isActive ? "Active" : "Disabled"}</span>
@@ -309,7 +310,10 @@ export default function Management({ tab, session, permissions }: Props) {
                         <button
                           className="link"
                           onClick={() =>
-                            toggle("counters/" + c.counterId, c.isActive)
+                            toggle(
+                              routes.counterStatus(c.counterId),
+                              c.isActive,
+                            )
                           }
                         >
                           {c.isActive ? "Disable" : "Reactivate"}
@@ -319,7 +323,7 @@ export default function Management({ tab, session, permissions }: Props) {
                   ))}
                 </>
               ))}
-            {tab === "Staff" && (
+            {tab === sections.staff && (
               <>
                 {access.canWrite && (
                   <details>
@@ -330,7 +334,7 @@ export default function Management({ tab, session, permissions }: Props) {
                         <input
                           name="name"
                           required
-                          maxLength={150}
+                          maxLength={limits.name}
                           pattern=".*\S.*"
                         />
                       </label>
@@ -340,18 +344,19 @@ export default function Management({ tab, session, permissions }: Props) {
                           name="email"
                           type="email"
                           required
-                          maxLength={254}
+                          maxLength={limits.email}
                         />
                       </label>
                       <label>
-                        Password (10-128 characters)
+                        Password ({limits.passwordMin}-{limits.passwordMax}{" "}
+                        characters)
                         <input
                           name="password"
                           type="password"
                           autoComplete="new-password"
                           required
-                          minLength={10}
-                          maxLength={128}
+                          minLength={limits.passwordMin}
+                          maxLength={limits.passwordMax}
                         />
                       </label>
                       <button>Create staff account</button>
@@ -391,7 +396,10 @@ export default function Management({ tab, session, permissions }: Props) {
                         <button
                           className="link"
                           onClick={() =>
-                            toggle("staff/" + selected, person.isActive)
+                            toggle(
+                              routes.staffStatus(selected),
+                              person.isActive,
+                            )
                           }
                         >
                           {person.isActive

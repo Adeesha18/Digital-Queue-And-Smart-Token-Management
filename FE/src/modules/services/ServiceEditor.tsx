@@ -1,3 +1,5 @@
+import { methods } from "../../config/constants";
+import { routes } from "../../config/apiurl";
 import ServiceForm from "./ServiceForm";
 import { useState } from "react";
 import { request, type Session, type Service } from "../../config/api";
@@ -27,11 +29,13 @@ export default function ServiceEditor({
     try {
       const result = await request<Service>(
         target
-          ? "services/" + target.serviceId + (status ? "/status" : "")
-          : "services",
+          ? status
+            ? routes.serviceStatus(target.serviceId)
+            : routes.service(target.serviceId)
+          : routes.services,
         session,
         body,
-        status ? "PATCH" : target ? "PUT" : "POST",
+        status ? methods.patch : target ? methods.put : methods.post,
       );
       setEditing(undefined);
       saved(result.serviceId);

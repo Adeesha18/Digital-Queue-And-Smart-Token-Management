@@ -1,3 +1,12 @@
+import {
+  weekdays,
+  weekdayOrder,
+  clock,
+  defaults as serviceDefaults,
+  limits,
+  timingMs,
+} from "../../config/constants";
+import { routes } from "../../config/apiurl";
 import { useState, useEffect } from "react";
 import {
   request,
@@ -26,9 +35,6 @@ type CapacityResult = {
   total: number | null;
 };
 
-const dayOrder = [1, 2, 3, 4, 5, 6, 0];
-const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
 export default function ServiceForm(props: Props) {
   const { data, error } = useSettings(props.session);
   return data ? (
@@ -53,18 +59,22 @@ function Editor({
     if (service?.schedule.length) return service.schedule;
     return orgOpenDays.map((w) => ({
       day: w.day,
-      opens: w.opens.slice(0, 5),
-      closes: w.closes.slice(0, 5),
+      opens: w.opens.slice(0, clock.timeLength),
+      closes: w.closes.slice(0, clock.timeLength),
       breaks: [],
     }));
   });
-  const [day, select] = useState(schedule[0]?.day ?? orgOpenDays[0]?.day ?? 1);
+  const [day, select] = useState(
+    schedule[0]?.day ?? orgOpenDays[0]?.day ?? weekdayOrder[0],
+  );
   const active = schedule.find((s) => s.day === day);
   const orgDay = defaults.workingDays.find((w) => w.day === day);
   const [minutes, setMinutes] = useState(
-    service?.estimatedDurationMinutes ?? 15,
+    service?.estimatedDurationMinutes ?? serviceDefaults.durationMinutes,
   );
-  const [limit, setLimit] = useState(service?.dailyTokenLimit ?? 30);
+  const [limit, setLimit] = useState(
+    service?.dailyTokenLimit ?? serviceDefaults.dailyTokenLimit,
+  );
   const [capacity, setCapacity] = useState<CapacityResult | null>(null);
   const [previewError, setPreviewError] = useState("");
 
@@ -75,13 +85,14 @@ function Editor({
         const existing = schedule.find((s) => s.day === w.day);
         return {
           day: w.day,
-          opens: w.opens.slice(0, 5),
-          closes: w.closes.slice(0, 5),
+          opens: w.opens.slice(0, clock.timeLength),
+          closes: w.closes.slice(0, clock.timeLength),
           breaks: existing?.breaks ?? [],
         };
       });
       setSchedule(next);
-      if (!next.some((s) => s.day === day)) select(next[0]?.day ?? 1);
+      if (!next.some((s) => s.day === day))
+        select(next[0]?.day ?? weekdayOrder[0]);
     }
   }
 
@@ -94,15 +105,15 @@ function Editor({
     }
     const timeout = setTimeout(
       () =>
-        request<CapacityResult>("services/capacity", session, {
+        request<CapacityResult>(routes.capacity, session, {
           hours: {
             ...active,
-            opens: active.opens.slice(0, 5),
-            closes: active.closes.slice(0, 5),
+            opens: active.opens.slice(0, clock.timeLength),
+            closes: active.closes.slice(0, clock.timeLength),
             breaks: active.breaks.map((b) => ({
               ...b,
-              start: b.start.slice(0, 5),
-              end: b.end.slice(0, 5),
+              start: b.start.slice(0, clock.timeLength),
+              end: b.end.slice(0, clock.timeLength),
             })),
           },
           minutes,
@@ -117,7 +128,7 @@ function Editor({
               setPreviewError((e as Error).message);
             }
           }),
-      350,
+      timingMs.capacityDebounce,
     );
     return () => {
       valid = false;
@@ -133,12 +144,12 @@ function Editor({
         const data = new FormData(e.currentTarget);
         const payloadSchedule = schedule.map((s) => ({
           ...s,
-          opens: s.opens.slice(0, 5),
-          closes: s.closes.slice(0, 5),
+          opens: s.opens.slice(0, clock.timeLength),
+          closes: s.closes.slice(0, clock.timeLength),
           breaks: s.breaks.map((b) => ({
             ...b,
-            start: b.start.slice(0, 5),
-            end: b.end.slice(0, 5),
+            start: b.start.slice(0, clock.timeLength),
+            end: b.end.slice(0, clock.timeLength),
           })),
         }));
         save({
@@ -162,7 +173,7 @@ function Editor({
           <input
             required
             name="name"
-            maxLength={150}
+            maxLength={limits.name}
             defaultValue={service?.name}
           />
         </label>
@@ -170,7 +181,7 @@ function Editor({
           Description
           <input
             name="description"
-            maxLength={500}
+            maxLength={limits.description}
             defaultValue={service?.description ?? ""}
           />
         </label>
@@ -179,7 +190,7 @@ function Editor({
           <input
             name="prefix"
             required
-            pattern="[A-Za-z]{1,12}"
+            pattern={limits.servicePrefix}
             title="1–12 letters"
             defaultValue={service?.prefix ?? ""}
           />
@@ -189,7 +200,7 @@ function Editor({
           <input
             type="number"
             min={1}
-            max={2147483647}
+            max={limits.dailyTokenLimit}
             required
             value={limit || ""}
             onChange={(e) => setLimit(Number(e.target.value))}
@@ -200,7 +211,7 @@ function Editor({
           <input
             type="number"
             min={1}
-            max={1440}
+            max={limits.durationMinutes}
             required
             value={minutes || ""}
             onChange={(e) => setMinutes(Number(e.target.value))}
@@ -226,8 +237,12 @@ function Editor({
         Use organization working hours
       </label>
 
-      <div className="inline-days" role="group" aria-label="Service working days">
-        {dayOrder.map((i) => {
+      <div
+        className="inline-days"
+        role="group"
+        aria-label="Service working days"
+      >
+        {weekdayOrder.map((i) => {
           const orgRow = defaults.workingDays.find((w) => w.day === i);
           const orgOpen = !!orgRow?.isOpen;
           const checked = schedule.some((s) => s.day === i);
@@ -243,8 +258,14 @@ function Editor({
                       ...schedule,
                       {
                         day: i,
-                        opens: (orgRow?.opens ?? defaults.opens).slice(0, 5),
-                        closes: (orgRow?.closes ?? defaults.closes).slice(0, 5),
+                        opens: (orgRow?.opens ?? defaults.opens).slice(
+                          0,
+                          clock.timeLength,
+                        ),
+                        closes: (orgRow?.closes ?? defaults.closes).slice(
+                          0,
+                          clock.timeLength,
+                        ),
                         breaks: active?.breaks ? [...active.breaks] : [],
                       },
                     ]);
@@ -252,11 +273,14 @@ function Editor({
                   } else {
                     const next = schedule.filter((s) => s.day !== i);
                     setSchedule(next);
-                    if (i === day) select(next[0]?.day ?? orgOpenDays[0]?.day ?? 1);
+                    if (i === day)
+                      select(
+                        next[0]?.day ?? orgOpenDays[0]?.day ?? weekdayOrder[0],
+                      );
                   }
                 }}
               />
-              {days[i]}
+              {weekdays[i]}
             </label>
           );
         })}
@@ -270,18 +294,18 @@ function Editor({
               value={day}
               onChange={(e) => select(Number(e.target.value))}
             >
-              {dayOrder
+              {weekdayOrder
                 .filter((i) => schedule.some((s) => s.day === i))
                 .map((i) => (
                   <option key={i} value={i}>
-                    {days[i]}
+                    {weekdays[i]}
                   </option>
                 ))}
             </select>
           </label>
           {orgDay?.isOpen && (
             <small className="field-hint">
-              Organization hours on {days[day]}:{" "}
+              Organization hours on {weekdays[day]}:{" "}
               {formatTime12h(orgDay.opens)} – {formatTime12h(orgDay.closes)}
             </small>
           )}
@@ -317,7 +341,7 @@ function Editor({
           </button>
 
           <section className="capacity-preview" aria-label="Capacity preview">
-            <h4>Capacity preview ({days[day]})</h4>
+            <h4>Capacity preview ({weekdays[day]})</h4>
             {previewError ? (
               <p role="alert">{previewError}</p>
             ) : capacity ? (
@@ -375,4 +399,3 @@ function Editor({
     </form>
   );
 }
-

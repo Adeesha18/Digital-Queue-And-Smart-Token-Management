@@ -1,3 +1,4 @@
+import { apiRoot, hubRoot, developmentTarget } from "./src/config/apiurl.ts";
 import { defineConfig, loadEnv } from "vite";
 
 export default defineConfig(({ mode }) => {
@@ -6,6 +7,7 @@ export default defineConfig(({ mode }) => {
     "FRONTEND_URL",
     "FRONTEND_PORT",
   ]);
+  const target = env.API_TARGET || developmentTarget;
   const frontendUrl = new URL(env.FRONTEND_URL || "http://localhost:3000/");
   const port = env.FRONTEND_URL
     ? frontendUrl.port || 80
@@ -16,8 +18,8 @@ export default defineConfig(({ mode }) => {
       port: Number(port),
       strictPort: true,
       proxy: {
-        "/api": env.API_TARGET || "http://localhost:5000",
-        "/hubs": env.API_TARGET || "http://localhost:5000",
+        [apiRoot]: target,
+        [hubRoot]: target,
       },
     },
   };
