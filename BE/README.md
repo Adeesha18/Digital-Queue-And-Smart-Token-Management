@@ -12,73 +12,101 @@ DigitalQueue.Data/           Entities, Configurations, Repositories/Interfaces, 
 DigitalQueue.Common/         Enums (UserRole, TokenStatus)
 ```
 
-## Local setup (PowerShell, from the BE folder)
+## Local setup on Windows
 
-Install the .NET 10 SDK and SQL Server. Use an **approved, new local development database**. This example uses the default local instance with Windows authentication. Change the instance name if needed. Do not point these commands at an existing shared database. TrustServerCertificate is for local development only.
+Install the .NET 10 SDK and SQL Server. Open PowerShell at the repository root and run `Set-Location BE`. Run the commands below from that folder.
 
-The API and EF migrations read the database connection and JWT settings from `DigitalQueue/appsettings.json`. Set `Jwt:Key` to a unique Base64 key containing at least 32 random bytes. Keep the signing key and any passwords out of commits. Changing the signing key, issuer, or audience invalidates existing tokens.
+### Configure the API
+
+Open [DigitalQueue/appsettings.json](DigitalQueue/appsettings.json). Set `ConnectionStrings:DigitalQueue` to your local SQL Server instance and development database, using Windows authentication. For a default local instance, use the following connection string.
+
+```text
+Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True
+```
+
+Use `localhost\SQLEXPRESS` for a local instance named `SQLEXPRESS`. Keep `Urls` set to `http://localhost:5000` for the default API address. Set `Jwt:Key` to a unique Base64 signing key. You can generate one in PowerShell as follows.
 
 ```powershell
-dotnet restore DigitalQueue.slnx
-dotnet build DigitalQueue.slnx --no-restore
-if (!(Test-Path .tools/dotnet-ef.exe)) {
+$keyBytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($keyBytes)
+    [Convert]::ToBase64String($keyBytes)
+} finally {
+    $rng.Dispose()
+}
+```
+
+Copy the result into `Jwt:Key` and keep it out of commits. Changing the signing key, issuer, or audience invalidates existing tokens.
+
+### Apply database migrations
+
+```powershell
+dotnet build DigitalQueue.slnx
+if (!(Test-Path .\.tools\dotnet-ef.exe)) {
     dotnet tool install dotnet-ef --version 10.0.5 --tool-path .tools
 }
-.\.tools\dotnet-ef.exe dbcontext info --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+.\.tools\dotnet-ef.exe dbcontext info --no-build --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
-### Database migrations
-
-Verify the server and database printed by `dbcontext info` above. Stay in `BE` to list and apply pending migrations before starting the API. See the [local run guide](../README.md#run-locally-powershell) for connection troubleshooting and startup commands.
+Confirm the server and database shown by `dbcontext info`. To create or update that local database and then check migration status, run the following commands.
 
 ```powershell
-.\.tools\dotnet-ef.exe migrations list --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
-.\.tools\dotnet-ef.exe database update --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+.\.tools\dotnet-ef.exe database update --no-build --project DigitalQueue.Data --startup-project DigitalQueue
+.\.tools\dotnet-ef.exe migrations list --no-build --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
-When you change the EF model, replace `YourMigrationName` with a descriptive name, generate the migration, and review the generated files before applying it. The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks the schema used to generate the next migration.
+A successful migration list should show no entries marked `(Pending)`. If EF reports that it cannot access the database, check that SQL Server is running, the server name matches the instance, and your Windows account has access. `dbcontext info` displays the configured target without testing connectivity.
+
+### Create the first administrator
+
+After migrations succeed, add or update the `Admin` section in `DigitalQueue/appsettings.json`. Use `admin@example.test` for the local account or choose your own email. Replace the password placeholder with a unique password of 10–128 characters.
+
+```json
+"Admin": {
+  "Name": "Local Administrator",
+  "Email": "admin@example.test",
+  "Password": "<your local password>"
+}
+```
 
 ```powershell
-.\.tools\dotnet-ef.exe migrations add YourMigrationName --project DigitalQueue.Data --startup-project DigitalQueue -- --environment Development
+dotnet run --project DigitalQueue --no-build -- --provision-admin
 ```
 
-### City General Hospital development data
+When the command prints `Administrator created.`, clear `Admin:Password` in `appsettings.json`. The account and its hashed password are stored in SQL Server. Run the provisioning command once per account.
 
-On an approved local development database, opt in to seed the active City General Hospital provider, five accounts, and six active services. The seeder hashes each password on account creation.
-
-| Account | Email | Role | Password setting under `HospitalSeed:Passwords` |
-| --- | --- | --- | --- |
-| Hospital Admin | hospital.admin@example.com | Admin | `Admin` |
-| Hospital Staff 1 | hospital.staff1@example.com | Staff | `Staff1` |
-| Hospital Staff 2 | hospital.staff2@example.com | Staff | `Staff2` |
-| Hospital Staff 3 | hospital.staff3@example.com | Staff | `Staff3` |
-| Default Customer | customer@example.com | Customer | `Customer` |
-
-Set `HospitalSeed:Enabled` to `true` and enter a unique password for each account under `HospitalSeed:Passwords` in `DigitalQueue/appsettings.json`. Start the API with its Development launch profile.
-
-Admin and Staff accounts are linked to the hospital. The Customer account has no provider assignment. Customers and admins can list the six hospital services through `GET /api/services`. Staff service visibility follows existing counter assignments. Seeded services initially open seven days a week with a daily limit of 30 tokens each.
-
-Subsequent startup runs preserve existing accounts, passwords, and service settings. Change `HospitalSeed:Enabled` to `false` to stop future seed runs. The development records persist in the database.
-
-### Manual administrator setup
-
-After applying migrations, set `Admin:Name`, `Admin:Email`, and `Admin:Password` in `DigitalQueue/appsettings.json`. Use a display name of up to 150 characters and a unique password of 10–128 characters. From the `BE` folder, run the following command.
+### Start and test the API
 
 ```powershell
-dotnet run --project DigitalQueue -- --provision-admin
+dotnet run --project DigitalQueue --launch-profile DigitalQueue
 ```
 
-When you see `Administrator created.`, clear the password from the file.
+Open [Swagger UI](http://localhost:5000/swagger/index.html). Use the admin email and password with `POST /api/auth/login`, then paste the returned `accessToken` into **Authorize**.
 
-## Test the API with Swagger
+### Generate a migration after model changes
 
-With the API settings filled in, start the API in Development from the repository root.
+Choose a descriptive migration name and review the generated files before applying the migration. The existing migrations are sufficient for a fresh setup. The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks the schema used to generate the next migration.
 
 ```powershell
-dotnet run --project DigitalQueue
+.\.tools\dotnet-ef.exe migrations add DescribeYourModelChange --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
-Open [Swagger UI](http://localhost:5000/swagger/index.html). Run `POST /api/auth/login`, copy the returned `accessToken`, and paste it into **Authorize**. Swagger adds the Bearer prefix when sending requests to protected endpoints.
+### Starter services and counters
+
+City General Hospital is the current example provider. The `database update` command adds its missing starter services and counters, even when the schema is already up to date. It matches services by code within the hospital and counters by name within the service. New services are open seven days a week with a daily limit of 30 tokens. Existing service and counter settings are preserved.
+
+| Code | Service | Starter counters |
+| --- | --- | --- |
+| HOSP-001 | General Consultation | Consultation Room 1, Consultation Room 2 |
+| HOSP-002 | Dental Consultation | Dental Room 1 |
+| HOSP-003 | Eye Checkup | Vision Screening Room 1 |
+| HOSP-004 | Blood Test | Sample Collection 1, Sample Collection 2 |
+| HOSP-005 | Pharmacy | Prescription Pickup 1, Prescription Pickup 2 |
+| HOSP-006 | Billing | Billing Desk 1, Billing Desk 2 |
+
+Provision the first administrator separately using the command above. The administrator creates staff and assigns them to counters after signing in. Starter counters have no staff assignments.
+
 
 ## Operation and decisions
 
@@ -114,7 +142,7 @@ Suggested PR: **Digital Queue: Phase 1 core application** — Adds authenticated
 
 ## Provider appointments
 
-Apply the ProviderAppointments migration using the local setup above before running the updated API. The optional Development hospital seed adds named counters with staff assignments for seeded departments without counters. Existing counter assignments are preserved.
+Apply the ProviderAppointments migration using the local setup above before running the API. An administrator can add counters and assign staff to starter or custom counters.
 
 A provider is a service-specific counter, not the hospital entity. Customers can choose any provider (date-only FIFO) or select a named provider and a facility-local time. GET /api/services/{serviceId}/providers?date=YYYY-MM-DD returns remaining capacity and available times. POST /api/tokens accepts optional providerId and appointmentTime (HH:mm:ss) together. Cancelling releases the slot. The time is a preferred arrival time, not a call-time guarantee: call-next uses token order among shared and matching provider tickets for today.
 
