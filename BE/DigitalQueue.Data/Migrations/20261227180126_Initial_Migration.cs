@@ -6,18 +6,116 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace DigitalQueue.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class InitialCreate : Migration
+    public partial class Initial_Migration : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.CreateTable(
+                name: "ConfigurationHistory",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    ActorId = table.Column<long>(type: "bigint", nullable: false),
+                    ChangedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    Resource = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Before = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    After = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ConfigurationHistory", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ServiceProviders",
+                columns: table => new
+                {
+                    ServiceProviderId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    Address = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Phone = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Email = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    TimeZoneId = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    AdvanceDays = table.Column<int>(type: "int", nullable: false),
+                    Padding = table.Column<int>(type: "int", nullable: false),
+                    Prefix = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Appointments = table.Column<bool>(type: "bit", nullable: false),
+                    Opens = table.Column<TimeOnly>(type: "time", nullable: false),
+                    Closes = table.Column<TimeOnly>(type: "time", nullable: false),
+                    Version = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(150)", maxLength: 150, nullable: false),
+                    Category = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ServiceProviders", x => x.ServiceProviderId);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "OrganizationHolidays",
+                columns: table => new
+                {
+                    OrganizationHolidayId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    ServiceProviderId = table.Column<long>(type: "bigint", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    Date = table.Column<DateOnly>(type: "date", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_OrganizationHolidays", x => x.OrganizationHolidayId);
+                    table.ForeignKey(
+                        name: "FK_OrganizationHolidays_ServiceProviders_ServiceProviderId",
+                        column: x => x.ServiceProviderId,
+                        principalTable: "ServiceProviders",
+                        principalColumn: "ServiceProviderId",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "OrganizationWorkingDays",
+                columns: table => new
+                {
+                    OrganizationWorkingDayId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    ServiceProviderId = table.Column<long>(type: "bigint", nullable: false),
+                    DayOfWeek = table.Column<byte>(type: "tinyint", nullable: false),
+                    IsOpen = table.Column<bool>(type: "bit", nullable: false),
+                    Opens = table.Column<TimeOnly>(type: "time", nullable: false),
+                    Closes = table.Column<TimeOnly>(type: "time", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_OrganizationWorkingDays", x => x.OrganizationWorkingDayId);
+                    table.CheckConstraint("CK_OrganizationWorkingDay_Day", "DayOfWeek <= 6");
+                    table.CheckConstraint("CK_OrganizationWorkingDay_Hours", "Opens < Closes");
+                    table.ForeignKey(
+                        name: "FK_OrganizationWorkingDays_ServiceProviders_ServiceProviderId",
+                        column: x => x.ServiceProviderId,
+                        principalTable: "ServiceProviders",
+                        principalColumn: "ServiceProviderId",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
             migrationBuilder.CreateTable(
                 name: "Services",
                 columns: table => new
                 {
                     ServiceId = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
+                    Description = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Prefix = table.Column<string>(type: "nvarchar(12)", maxLength: 12, nullable: true),
+                    Appointments = table.Column<bool>(type: "bit", nullable: false),
+                    InheritOrganizationHours = table.Column<bool>(type: "bit", nullable: false),
+                    Version = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false),
                     Name = table.Column<string>(type: "nvarchar(150)", maxLength: 150, nullable: false),
+                    ServiceProviderId = table.Column<long>(type: "bigint", nullable: true),
+                    Code = table.Column<string>(type: "varchar(32)", unicode: false, maxLength: 32, nullable: true),
+                    EstimatedDurationMinutes = table.Column<int>(type: "int", nullable: false),
                     DailyTokenLimit = table.Column<int>(type: "int", nullable: false),
                     IsActive = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
@@ -25,7 +123,14 @@ namespace DigitalQueue.Data.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_Services", x => x.ServiceId);
+                    table.CheckConstraint("CK_Service_Duration", "EstimatedDurationMinutes > 0");
                     table.CheckConstraint("CK_Service_Limit", "DailyTokenLimit > 0");
+                    table.ForeignKey(
+                        name: "FK_Services_ServiceProviders_ServiceProviderId",
+                        column: x => x.ServiceProviderId,
+                        principalTable: "ServiceProviders",
+                        principalColumn: "ServiceProviderId",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -37,6 +142,7 @@ namespace DigitalQueue.Data.Migrations
                     Name = table.Column<string>(type: "nvarchar(150)", maxLength: 150, nullable: false),
                     Email = table.Column<string>(type: "nvarchar(254)", maxLength: 254, nullable: false),
                     PasswordHash = table.Column<string>(type: "nvarchar(512)", maxLength: 512, nullable: false),
+                    ServiceProviderId = table.Column<long>(type: "bigint", nullable: true),
                     Role = table.Column<string>(type: "varchar(20)", unicode: false, maxLength: 20, nullable: false),
                     IsActive = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
@@ -45,6 +151,12 @@ namespace DigitalQueue.Data.Migrations
                 {
                     table.PrimaryKey("PK_Users", x => x.UserId);
                     table.CheckConstraint("CK_User_Role", "Role IN ('Customer','Staff','Admin')");
+                    table.ForeignKey(
+                        name: "FK_Users_ServiceProviders_ServiceProviderId",
+                        column: x => x.ServiceProviderId,
+                        principalTable: "ServiceProviders",
+                        principalColumn: "ServiceProviderId",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -53,9 +165,14 @@ namespace DigitalQueue.Data.Migrations
                 {
                     CounterId = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
+                    Offline = table.Column<bool>(type: "bit", nullable: false),
+                    Opens = table.Column<TimeOnly>(type: "time", nullable: true),
+                    Closes = table.Column<TimeOnly>(type: "time", nullable: true),
+                    Version = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false),
                     ServiceId = table.Column<long>(type: "bigint", nullable: false),
                     Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false)
+                    IsActive = table.Column<bool>(type: "bit", nullable: false),
+                    Breaks = table.Column<string>(type: "nvarchar(max)", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -74,9 +191,12 @@ namespace DigitalQueue.Data.Migrations
                 {
                     ScheduleId = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
+                    Opens = table.Column<TimeOnly>(type: "time", nullable: false),
+                    Closes = table.Column<TimeOnly>(type: "time", nullable: false),
                     ServiceId = table.Column<long>(type: "bigint", nullable: false),
                     DayOfWeek = table.Column<byte>(type: "tinyint", nullable: false),
-                    IsOpen = table.Column<bool>(type: "bit", nullable: false)
+                    IsOpen = table.Column<bool>(type: "bit", nullable: false),
+                    Breaks = table.Column<string>(type: "nvarchar(max)", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -142,6 +262,11 @@ namespace DigitalQueue.Data.Migrations
                 {
                     TokenId = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
+                    DisplayToken = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    IssuedServiceName = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    IssuedOrganizationName = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ProviderId = table.Column<long>(type: "bigint", nullable: true),
+                    AppointmentTime = table.Column<TimeOnly>(type: "time", nullable: true),
                     UserId = table.Column<long>(type: "bigint", nullable: false),
                     ServiceId = table.Column<long>(type: "bigint", nullable: false),
                     CounterId = table.Column<long>(type: "bigint", nullable: true),
@@ -165,6 +290,12 @@ namespace DigitalQueue.Data.Migrations
                     table.ForeignKey(
                         name: "FK_Tokens_Counters_CounterId",
                         column: x => x.CounterId,
+                        principalTable: "Counters",
+                        principalColumn: "CounterId",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "FK_Tokens_Counters_ProviderId",
+                        column: x => x.ProviderId,
                         principalTable: "Counters",
                         principalColumn: "CounterId",
                         onDelete: ReferentialAction.Restrict);
@@ -229,6 +360,18 @@ namespace DigitalQueue.Data.Migrations
                 column: "ServiceId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_OrganizationHolidays_ServiceProviderId_Date",
+                table: "OrganizationHolidays",
+                columns: new[] { "ServiceProviderId", "Date" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_OrganizationWorkingDays_ServiceProviderId_DayOfWeek",
+                table: "OrganizationWorkingDays",
+                columns: new[] { "ServiceProviderId", "DayOfWeek" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_QueueHistory_ChangedByUserId",
                 table: "QueueHistory",
                 column: "ChangedByUserId");
@@ -242,6 +385,26 @@ namespace DigitalQueue.Data.Migrations
                 name: "IX_QueueHistory_TokenId_ChangedAtUtc_HistoryId",
                 table: "QueueHistory",
                 columns: new[] { "TokenId", "ChangedAtUtc", "HistoryId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ServiceProviders_Name",
+                table: "ServiceProviders",
+                column: "Name",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Services_Prefix",
+                table: "Services",
+                column: "Prefix",
+                unique: true,
+                filter: "[Prefix] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Services_ServiceProviderId_Code",
+                table: "Services",
+                columns: new[] { "ServiceProviderId", "Code" },
+                unique: true,
+                filter: "[ServiceProviderId] IS NOT NULL AND [Code] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ServiceSchedule_ServiceId_DayOfWeek",
@@ -260,6 +423,13 @@ namespace DigitalQueue.Data.Migrations
                 column: "CounterId",
                 unique: true,
                 filter: "[OccupiesCounter] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Tokens_ProviderId_BookingDate_AppointmentTime",
+                table: "Tokens",
+                columns: new[] { "ProviderId", "BookingDate", "AppointmentTime" },
+                unique: true,
+                filter: "[ProviderId] IS NOT NULL AND [IsActiveBooking] = 1");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Tokens_ServiceId_BookingDate_Status_TokenNumber",
@@ -289,11 +459,25 @@ namespace DigitalQueue.Data.Migrations
                 table: "Users",
                 column: "Email",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Users_ServiceProviderId",
+                table: "Users",
+                column: "ServiceProviderId");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "ConfigurationHistory");
+
+            migrationBuilder.DropTable(
+                name: "OrganizationHolidays");
+
+            migrationBuilder.DropTable(
+                name: "OrganizationWorkingDays");
+
             migrationBuilder.DropTable(
                 name: "QueueHistory");
 
@@ -317,6 +501,9 @@ namespace DigitalQueue.Data.Migrations
 
             migrationBuilder.DropTable(
                 name: "Services");
+
+            migrationBuilder.DropTable(
+                name: "ServiceProviders");
         }
     }
 }

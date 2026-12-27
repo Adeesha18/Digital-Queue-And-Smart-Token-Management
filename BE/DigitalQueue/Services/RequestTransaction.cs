@@ -25,7 +25,13 @@ public sealed class RequestTransaction(DigitalQueueDbContext db, IUserRepository
             var user = await users.Find(scope.Id, ct);
             Require(user is { IsActive: true } && http.User.IsInRole(user.Role.ToString()), "Account unavailable.", 401);
         }
-        scope.Initialize(await db.ServiceProviders.OrderBy(p => p.ServiceProviderId).FirstAsync(ct));
+        var org = await db.ServiceProviders
+            .OrderBy(p => p.ServiceProviderId)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new RequestFailure(503, "Organization settings are not initialized. Apply migrations and seed starter data.");
+        await db.Entry(org).Collection(p => p.WorkingDays).LoadAsync(ct);
+        await db.Entry(org).Collection(p => p.Holidays).LoadAsync(ct);
+        scope.Initialize(org);
         db.SavingChanges += notifications.Capture;
         var result = await next();
         if (result.Exception != null || result.Canceled ||

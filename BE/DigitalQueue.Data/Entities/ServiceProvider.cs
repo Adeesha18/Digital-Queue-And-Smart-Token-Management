@@ -7,13 +7,13 @@ public sealed class ServiceProvider
     public string? Email { get; set; }
     public string? TimeZoneId { get; set; }
     public int AdvanceDays { get; set; } = 15;
-    public int DefaultMinutes { get; set; } = 10;
     public int Padding { get; set; } = 3;
     public string Prefix { get; set; } = "";
     public bool Appointments { get; set; } = true;
     public TimeOnly Opens { get; set; } = new(9, 0);
-    public TimeOnly Closes { get; set; } = new(17, 0);
-    public List<DateOnly> Holidays { get; set; } = [];
+    public TimeOnly Closes { get; set; } = new(18, 0);
+    public List<OrganizationWorkingDay> WorkingDays { get; set; } = [];
+    public List<OrganizationHoliday> Holidays { get; set; } = [];
     [System.ComponentModel.DataAnnotations.Timestamp]
     public byte[] Version { get; set; } = [];
     public long ServiceProviderId { get; set; }

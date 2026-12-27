@@ -6,6 +6,8 @@ public sealed class DigitalQueueDbContext(DbContextOptions<DigitalQueueDbContext
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<ServiceProvider> ServiceProviders => Set<ServiceProvider>();
+    public DbSet<OrganizationHoliday> OrganizationHolidays => Set<OrganizationHoliday>();
+    public DbSet<OrganizationWorkingDay> OrganizationWorkingDays => Set<OrganizationWorkingDay>();
     public DbSet<Service> Services => Set<Service>();
     public DbSet<ServiceSchedule> ServiceSchedule => Set<ServiceSchedule>();
     public DbSet<Counter> Counters => Set<Counter>();

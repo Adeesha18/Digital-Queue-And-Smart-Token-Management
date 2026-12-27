@@ -13,5 +13,9 @@ public sealed class ServiceProviderConfiguration : IEntityTypeConfiguration<Serv
         b.Property(x => x.Category).HasMaxLength(100);
         b.Property(x => x.Description).HasMaxLength(500);
         b.HasIndex(x => x.Name).IsUnique();
+        b.HasMany(x => x.Holidays).WithOne(h => h.ServiceProvider)
+            .HasForeignKey(h => h.ServiceProviderId).OnDelete(DeleteBehavior.Cascade);
+        b.HasMany(x => x.WorkingDays).WithOne(w => w.ServiceProvider)
+            .HasForeignKey(w => w.ServiceProviderId).OnDelete(DeleteBehavior.Cascade);
     }
 }

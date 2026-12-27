@@ -94,6 +94,69 @@ namespace DigitalQueue.Data.Migrations
                     b.ToTable("Counters", (string)null);
                 });
 
+            modelBuilder.Entity("DigitalQueue.Data.Entities.OrganizationHoliday", b =>
+                {
+                    b.Property<long>("OrganizationHolidayId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("OrganizationHolidayId"));
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<long>("ServiceProviderId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrganizationHolidayId");
+
+                    b.HasIndex("ServiceProviderId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("OrganizationHolidays");
+                });
+
+            modelBuilder.Entity("DigitalQueue.Data.Entities.OrganizationWorkingDay", b =>
+                {
+                    b.Property<long>("OrganizationWorkingDayId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("OrganizationWorkingDayId"));
+
+                    b.Property<TimeOnly>("Closes")
+                        .HasColumnType("time");
+
+                    b.Property<byte>("DayOfWeek")
+                        .HasColumnType("tinyint");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("bit");
+
+                    b.Property<TimeOnly>("Opens")
+                        .HasColumnType("time");
+
+                    b.Property<long>("ServiceProviderId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrganizationWorkingDayId");
+
+                    b.HasIndex("ServiceProviderId", "DayOfWeek")
+                        .IsUnique();
+
+                    b.ToTable("OrganizationWorkingDays", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrganizationWorkingDay_Day", "DayOfWeek <= 6");
+
+                            t.HasCheckConstraint("CK_OrganizationWorkingDay_Hours", "Opens < Closes");
+                        });
+                });
+
             modelBuilder.Entity("DigitalQueue.Data.Entities.QueueHistory", b =>
                 {
                     b.Property<long>("HistoryId")
@@ -178,8 +241,11 @@ namespace DigitalQueue.Data.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int?>("EstimatedDurationMinutes")
+                    b.Property<int>("EstimatedDurationMinutes")
                         .HasColumnType("int");
+
+                    b.Property<bool>("InheritOrganizationHours")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -245,19 +311,12 @@ namespace DigitalQueue.Data.Migrations
                     b.Property<TimeOnly>("Closes")
                         .HasColumnType("time");
 
-                    b.Property<int>("DefaultMinutes")
-                        .HasColumnType("int");
-
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("Email")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.PrimitiveCollection<string>("Holidays")
-                        .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("IsActive")
@@ -557,6 +616,28 @@ namespace DigitalQueue.Data.Migrations
                     b.Navigation("Service");
                 });
 
+            modelBuilder.Entity("DigitalQueue.Data.Entities.OrganizationHoliday", b =>
+                {
+                    b.HasOne("DigitalQueue.Data.Entities.ServiceProvider", "ServiceProvider")
+                        .WithMany("Holidays")
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ServiceProvider");
+                });
+
+            modelBuilder.Entity("DigitalQueue.Data.Entities.OrganizationWorkingDay", b =>
+                {
+                    b.HasOne("DigitalQueue.Data.Entities.ServiceProvider", "ServiceProvider")
+                        .WithMany("WorkingDays")
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ServiceProvider");
+                });
+
             modelBuilder.Entity("DigitalQueue.Data.Entities.QueueHistory", b =>
                 {
                     b.HasOne("DigitalQueue.Data.Entities.User", "ChangedBy")
@@ -584,10 +665,12 @@ namespace DigitalQueue.Data.Migrations
 
             modelBuilder.Entity("DigitalQueue.Data.Entities.Service", b =>
                 {
-                    b.HasOne("DigitalQueue.Data.Entities.ServiceProvider", null)
+                    b.HasOne("DigitalQueue.Data.Entities.ServiceProvider", "Organization")
                         .WithMany()
                         .HasForeignKey("ServiceProviderId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Organization");
                 });
 
             modelBuilder.Entity("DigitalQueue.Data.Entities.ServiceSchedule", b =>
@@ -710,6 +793,13 @@ namespace DigitalQueue.Data.Migrations
             modelBuilder.Entity("DigitalQueue.Data.Entities.Service", b =>
                 {
                     b.Navigation("Schedule");
+                });
+
+            modelBuilder.Entity("DigitalQueue.Data.Entities.ServiceProvider", b =>
+                {
+                    b.Navigation("Holidays");
+
+                    b.Navigation("WorkingDays");
                 });
 
             modelBuilder.Entity("DigitalQueue.Data.Entities.Token", b =>

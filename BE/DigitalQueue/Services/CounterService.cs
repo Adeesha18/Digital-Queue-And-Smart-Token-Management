@@ -36,15 +36,18 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         SettingsStore.CheckVersion(desk.Version, input.Version);
         Require(!desk.Tokens.Any(t => t.OccupiesCounter), "Complete the current ticket first.");
         var service = Found(await services.Find(desk.ServiceId, ct));
+        var hoursChanged = input.Opens != desk.Opens || input.Closes != desk.Closes || !input.Breaks.SequenceEqual(desk.Breaks);
         if (!scope.Admin)
-            Allowed(input.Opens == desk.Opens && input.Closes == desk.Closes && input.Breaks.SequenceEqual(desk.Breaks));
+            Allowed(!hoursChanged);
         Require(input.Opens.HasValue == input.Closes.HasValue, "Supply both counter hours or neither.", 400);
-        Window.Validate(input.Opens ?? TimeOnly.MinValue, input.Closes ?? new TimeOnly(23, 59), input.Breaks);
+        if (hoursChanged)
+            Window.Validate(input.Opens ?? TimeOnly.MinValue, input.Closes ?? new TimeOnly(23, 59), input.Breaks);
         desk.Offline = input.Offline;
         desk.Opens = input.Opens;
         desk.Closes = input.Closes;
         desk.Breaks = input.Breaks;
-        await store.ProtectAppointments(service, ct, desk);
+        if (hoursChanged)
+            await store.ProtectAppointments(service, ct, desk);
         store.Touch(desk);
         await counters.Save(desk, ct);
         await store.Audit($"Counter:{id}", before, Info(desk), ct);

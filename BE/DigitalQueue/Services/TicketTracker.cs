@@ -9,7 +9,8 @@ public sealed class TicketTracker(IServiceRepository services, ICounterRepositor
         var desks = await counters.List(token.ServiceId, null, ct);
         var date = token.BookingDate;
         var today = date == scope.Today;
-        var hours = service.Schedule.SingleOrDefault(s => s.DayOfWeek == (int)date.DayOfWeek && s.IsOpen);
+        var effective = calendar.ServiceDay(service, (byte)date.DayOfWeek);
+        var holiday = calendar.Holiday(date);
         bool Eligible(long? provider) => token.ProviderId == null || provider == null || provider == token.ProviderId;
         var serving = desks.Where(d => today && token.IsActiveBooking && Eligible(d.CounterId)).SelectMany(d => d.Tokens
             .Where(t => t.OccupiesCounter).Select(t => new Serving(d.Name, t.DisplayToken ?? t.TokenNumber.ToString(), t.Status))).ToArray();
@@ -21,10 +22,10 @@ public sealed class TicketTracker(IServiceRepository services, ICounterRepositor
         {
             var earlier = await queue.Ahead(token, ct);
             ahead = earlier.Count(Eligible);
-            var samples = (await reports.Recent(token.ServiceId, ct)).Where(m => m > 0).ToArray();
-            int duration = samples.Length >= 5 ? (int)Math.Ceiling(samples.Average()) : calendar.Duration(service);
+            var samples = await reports.Recent(token.ServiceId, ct);
+            int duration = calendar.EffectiveDuration(service, samples);
             var lanes = desks.Where(c => c.IsActive && !c.Offline)
-                .Select(c => new Lane(c.CounterId, calendar.Windows(service, date, c), ReadyAt(c, duration))).ToArray();
+                .Select(c => new Lane(c.CounterId, calendar.Windows(service, date, c), ServiceCalendar.ReadyAt(c, duration, scope.Now))).ToArray();
             var minute = WaitingTimeEstimator.Start(lanes, earlier, token.ProviderId, duration);
             if (minute.HasValue)
             {
@@ -33,23 +34,17 @@ public sealed class TicketTracker(IServiceRepository services, ICounterRepositor
                 if (!desks.Any(d => d.IsActive && Eligible(d.CounterId) && calendar.OpenNow(service, d)))
                     notice = "Service paused or not yet open. Estimate includes scheduled breaks.";
             }
-            else notice = !lanes.Any(l => Eligible(l.Id)) ? "No counter online. Estimate unavailable."
+            else notice = holiday != null ? $"Closed for {holiday.Name} holiday."
+                : !lanes.Any(l => Eligible(l.Id)) ? "No counter online. Estimate unavailable."
                 : "Not enough working time left today. Please check with staff.";
         }
         var counter = desks.Find(c => c.CounterId == token.CounterId);
         if (counter == null && token.CounterId is long id) counter = await counters.Find(id, ct);
+        var isOpenDay = holiday == null && effective.IsOpen;
         return new(Describe(token), ahead + 1, ahead, wait,
             token.IssuedOrganizationName ?? scope.Organization.Name, token.IssuedServiceName ?? service.Name,
             counter?.Name, serving, DateTime.UtcNow, start,
-            hours?.Opens, hours?.Closes, hours?.Breaks.Where(b => today && b.End > scope.Now).OrderBy(b => b.Start).FirstOrDefault(), notice);
-    }
-
-    private int ReadyAt(Counter desk, int duration)
-    {
-        var current = desk.Tokens.SingleOrDefault(t => t.OccupiesCounter);
-        int now = Window.Minute(scope.Now);
-        if (current == null) return now;
-        var elapsed = current.StartedAtUtc is DateTime started ? Math.Max(0, (DateTime.UtcNow - started).TotalMinutes) : 0;
-        return now + Math.Max(1, duration - (int)elapsed);
+            isOpenDay ? effective.Opens : null, isOpenDay ? effective.Closes : null,
+            isOpenDay ? effective.Breaks.Where(b => today && b.End > scope.Now).OrderBy(b => b.Start).FirstOrDefault() : null, notice);
     }
 }

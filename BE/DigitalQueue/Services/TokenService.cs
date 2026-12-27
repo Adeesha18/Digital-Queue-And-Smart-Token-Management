@@ -7,8 +7,8 @@ public sealed class TokenService(ITokenRepository tokens, ICounterRepository cou
         var date = request.BookingDate;
         var service = request.ServiceId;
         var availability = await services.Availability(service, date, ct);
-        Require(availability.IsOpen, "Service closed.");
-        Require(availability.Remaining > 0, "No remaining capacity.");
+        Require(availability.IsOpen, availability.Reason ?? "Service closed.");
+        Require(availability.Remaining > 0, availability.Reason ?? "No remaining capacity.");
         Require(!await tokens.Duplicate(scope.Id, service, date, ct), "Already booked.");
         Require(request.ProviderId.HasValue == request.AppointmentTime.HasValue, "Select both provider and time.", 400);
         var item = Found(await catalog.Find(service, ct));

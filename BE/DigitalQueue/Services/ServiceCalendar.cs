@@ -35,20 +35,78 @@ public readonly record struct Window(int Start, int End)
     }
 }
 
+public readonly record struct DayHours(bool IsOpen, TimeOnly Opens, TimeOnly Closes);
+public readonly record struct EffectiveSchedule(bool IsOpen, TimeOnly Opens, TimeOnly Closes, List<ServiceBreak> Breaks);
+
 public sealed class ServiceCalendar(RequestScope scope)
 {
-    public int Duration(Service service) => service.EstimatedDurationMinutes ?? scope.Organization.DefaultMinutes;
+    public const int MinimumSamplesForActualAverage = 5;
+
+    public int Duration(Service service)
+    {
+        Require(service.EstimatedDurationMinutes > 0,
+            "Service does not have a configured average duration.", 409);
+        return service.EstimatedDurationMinutes;
+    }
+
+    public int EffectiveDuration(Service service, IEnumerable<double> samples)
+    {
+        var valid = samples.Where(m => m > 0).ToArray();
+        return valid.Length >= MinimumSamplesForActualAverage
+            ? (int)Math.Ceiling(valid.Average())
+            : Duration(service);
+    }
+
+    public OrganizationHoliday? Holiday(DateOnly date) =>
+        scope.Organization.Holidays.FirstOrDefault(h => h.Date == date);
+
+    public DayHours OrgDay(byte day)
+    {
+        var org = scope.Organization;
+        var row = org.WorkingDays.SingleOrDefault(w => w.DayOfWeek == day);
+        return row != null ? new(row.IsOpen, row.Opens, row.Closes) : new(false, org.Opens, org.Closes);
+    }
+
+    public EffectiveSchedule ServiceDay(Service service, byte day)
+    {
+        var orgDay = OrgDay(day);
+        if (!orgDay.IsOpen) return new(false, orgDay.Opens, orgDay.Closes, []);
+        var row = service.Schedule.SingleOrDefault(s => s.DayOfWeek == day);
+        if (service.InheritOrganizationHours)
+            return new(true, orgDay.Opens, orgDay.Closes, row?.Breaks ?? []);
+        if (row == null || !row.IsOpen) return new(false, orgDay.Opens, orgDay.Closes, []);
+        var opens = row.Opens > orgDay.Opens ? row.Opens : orgDay.Opens;
+        var closes = row.Closes < orgDay.Closes ? row.Closes : orgDay.Closes;
+        return opens < closes
+            ? new(true, opens, closes, row.Breaks)
+            : new(false, orgDay.Opens, orgDay.Closes, []);
+    }
+
+    public string? ClosureReason(Service service, DateOnly date)
+    {
+        if (!service.IsActive) return "This service is currently disabled.";
+        if (Holiday(date) is OrganizationHoliday holiday)
+            return $"Closed for {holiday.Name} holiday.";
+        if (!OrgDay((byte)date.DayOfWeek).IsOpen)
+            return $"Organization is closed on {date.DayOfWeek}s.";
+        if (!ServiceDay(service, (byte)date.DayOfWeek).IsOpen)
+            return $"{service.Name} is closed on {date.DayOfWeek}s.";
+        return null;
+    }
+
     public Window[] Windows(Service service, DateOnly date, Counter? desk = null)
     {
-        var row = service.Schedule.SingleOrDefault(s => s.IsOpen && s.DayOfWeek == (int)date.DayOfWeek);
-        if (row == null || scope.Organization.Holidays.Contains(date)) return [];
-        return Intervals(row.Opens, row.Closes, row.Breaks, desk);
+        if (Holiday(date) != null) return [];
+        var effective = ServiceDay(service, (byte)date.DayOfWeek);
+        if (!effective.IsOpen) return [];
+        return Intervals(effective.Opens, effective.Closes, effective.Breaks, desk);
     }
 
     public static Window[] Intervals(TimeOnly opens, TimeOnly closes, List<ServiceBreak> breaks, Counter? desk)
     {
         var open = desk?.Opens is TimeOnly start && start > opens ? start : opens;
         var close = desk?.Closes is TimeOnly end && end < closes ? end : closes;
+        if (open >= close) return [];
         return Window.Split(open, close, breaks.Concat(desk?.Breaks ?? [])).ToArray();
     }
 
@@ -65,9 +123,28 @@ public sealed class ServiceCalendar(RequestScope scope)
 
     public void ValidateCounter(Service service, Counter desk)
     {
-        Require(service.Schedule.Where(s => s.IsOpen).All(s =>
-            Intervals(s.Opens, s.Closes, s.Breaks, desk).Any(w => w.Length >= Duration(service))),
-            "Counter hours must allow at least one service on each open day.");
+        int duration = Duration(service);
+        for (byte day = 0; day < 7; day++)
+        {
+            var effective = ServiceDay(service, day);
+            if (!effective.IsOpen) continue;
+            if (desk.Opens is TimeOnly open && desk.Closes is TimeOnly close)
+            {
+                Require(open >= effective.Opens && close <= effective.Closes,
+                    $"Counter hours on {(DayOfWeek)day} must be within service hours ({effective.Opens:HH\\:mm}–{effective.Closes:HH\\:mm}).", 400);
+            }
+            Require(Intervals(effective.Opens, effective.Closes, effective.Breaks, desk).Any(w => w.Length >= duration),
+                $"Counter hours must allow at least one service on {(DayOfWeek)day}.");
+        }
+    }
+
+    public static int ReadyAt(Counter desk, int duration, TimeOnly localNow)
+    {
+        var current = desk.Tokens.SingleOrDefault(t => t.OccupiesCounter);
+        int now = Window.Minute(localNow);
+        if (current == null) return now;
+        var elapsed = current.StartedAtUtc is DateTime started ? Math.Max(0, (DateTime.UtcNow - started).TotalMinutes) : 0;
+        return now + Math.Max(1, duration - (int)elapsed);
     }
 
     public bool OpenNow(Service service, Counter desk) => !desk.Offline &&
