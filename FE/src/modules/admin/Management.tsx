@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   request,
   type Counter,
@@ -6,6 +6,7 @@ import {
   type Session,
 } from "../../config/api";
 import type { Permissions } from "../../hooks/usePermissions";
+import { CounterEditor } from "../services/HoursEditor";
 import ServiceEditor from "../services/ServiceEditor";
 import "./management.css";
 
@@ -244,6 +245,16 @@ export default function Management({ tab, session, permissions }: Props) {
                       <div>
                         <strong>{c.name}</strong> <small>#{c.counterId}</small>
                       </div>
+                      {access.canUpdate && (
+                        <CounterEditor
+                          key={c.version}
+                          session={session}
+                          counter={c}
+                          saved={() =>
+                            refresh(selected, "Counter hours saved.")
+                          }
+                        />
+                      )}
                       <span>{c.isActive ? "Active" : "Disabled"}</span>
                       {(c.isActive ? access.canDelete : access.canUpdate) && (
                         <button

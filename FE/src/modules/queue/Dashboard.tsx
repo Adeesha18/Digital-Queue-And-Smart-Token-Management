@@ -1,4 +1,7 @@
-import { useState, useEffect } from "react";
+import OrganizationSettings from "../admin/OrganizationSettings";
+import TicketTracking from "./TicketTracking";
+import { saveHours } from "../services/HoursEditor";
+import { useState, useEffect, useCallback } from "react";
 import {
   request,
   type Session,
@@ -22,6 +25,7 @@ export default function Dashboard({ session }: { session: Session }) {
   if (!permissions) return <p>Loading permissions...</p>;
   if (!permissions.services.canRead) return <p>Access denied.</p>;
   const tabs = ["Queue"];
+  if (session.role === "Admin") tabs.push("Organization");
   if (permissions.services.canWrite || permissions.services.canUpdate)
     tabs.push("Services");
   if (permissions.counters.canRead && permissions.counters.canWrite)
@@ -43,7 +47,9 @@ export default function Dashboard({ session }: { session: Session }) {
           ))}
         </nav>
       )}
-      {tab === "Queue" || !tabs.includes(tab) ? (
+      {tab === "Organization" && session.role === "Admin" ? (
+        <OrganizationSettings session={session} />
+      ) : tab === "Queue" || !tabs.includes(tab) ? (
         <QueueWorkspace session={session} permissions={permissions} />
       ) : (
         <Management
@@ -73,7 +79,8 @@ function QueueWorkspace({
     totalIssued: number;
     counts: Record<string, number>;
   }>();
-  const [today, setToday] = useState(new Date().toLocaleDateString("sv-SE"));
+  const [today, setToday] = useState("");
+  const [lastDate, setLastDate] = useState("");
   const [counterId, setCounterId] = useState(0);
   const operate = !customer && permissions.queue.canUpdate;
   const [services, setServices] = useState<Service[]>([]);
@@ -129,21 +136,24 @@ function QueueWorkspace({
       if (!active) return;
       setServices(list);
       const id = list.find((s) => s.serviceId === choice)?.serviceId;
+      const bookingWindow = await request<{
+        today: string;
+        lastDate: string;
+      }>("services/booking-window", session);
+      if (!active) return;
+      setToday(bookingWindow.today);
+      setLastDate(bookingWindow.lastDate);
+      if (
+        !date ||
+        (date === today && today !== bookingWindow.today) ||
+        (customer &&
+          (date < bookingWindow.today || date > bookingWindow.lastDate))
+      ) {
+        setTime("");
+        setDate(bookingWindow.today);
+        return;
+      }
       if (customer) {
-        const bookingWindow = await request<{ today: string }>(
-          "services/booking-window",
-          session,
-        );
-        if (!active) return;
-        setToday(bookingWindow.today);
-        if (
-          date < bookingWindow.today ||
-          date > lastBookingDate(bookingWindow.today)
-        ) {
-          setTime("");
-          setDate(bookingWindow.today);
-          return;
-        }
         if (!id) return;
         const catalog = await request<{
           remaining: number;
@@ -194,7 +204,16 @@ function QueueWorkspace({
     return () => {
       active = false;
     };
-  }, [session, choice, date, queuePage, revision, permissions, customer]);
+  }, [
+    session,
+    choice,
+    date,
+    queuePage,
+    revision,
+    permissions,
+    customer,
+    today,
+  ]);
 
   useEffect(() => {
     if (!customer || catalogLoading || catalogError || !counterId) return;
@@ -235,60 +254,19 @@ function QueueWorkspace({
       const ticket = await request<Ticket>(path, session, body);
       setPage(1);
       refresh((n) => n + 1);
-      return "Token #" + ticket.tokenNumber + " · " + ticket.status;
+      if (customer && path === "tokens") track(ticket.tokenId);
+      return "Token #" + ticket.displayToken + " · " + ticket.status;
     });
   }
   const [tracked, track] = useState<number>();
-  const [position, setPosition] = useState("");
-  useEffect(() => {
-    setPosition("");
-    if (!tracked || !customer) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function update() {
-      try {
-        const t = await request<{
-          token: Ticket;
-          position: number | null;
-          customersAhead: number | null;
-          approximateMinutes: number | null;
-        }>("tokens/" + tracked + "/position", session);
-        if (active)
-          setPosition(
-            "Token #" +
-              t.token.tokenNumber +
-              " \u00b7 " +
-              t.token.status +
-              (t.position != null
-                ? " \u00b7 Position " +
-                  t.position +
-                  " \u00b7 " +
-                  t.customersAhead +
-                  " ahead"
-                : "") +
-              (t.approximateMinutes != null
-                ? " \u00b7 About " + Math.ceil(t.approximateMinutes) + " min"
-                : ""),
-          );
-      } catch (e) {
-        if (active) setPosition((e as Error).message);
-      } finally {
-        if (active) timer = setTimeout(update, 10000);
-      }
-    }
-    update();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [session, tracked, customer]);
+  const changed = useCallback(() => refresh((n) => n + 1), []);
   return (
     <>
       <p className="eyebrow">
         {customer
-          ? "Patient portal"
+          ? "Customer portal"
           : session.role === "Staff"
-            ? "Provider portal"
+            ? "Staff portal"
             : "Administration"}{" "}
         &middot; {session.role}
       </p>
@@ -385,7 +363,7 @@ function QueueWorkspace({
             </select>
           )}
           <input
-            max={customer ? lastBookingDate(today) : undefined}
+            max={customer ? lastDate : undefined}
             min={customer ? today : undefined}
             aria-label="Queue date"
             type="date"
@@ -418,12 +396,31 @@ function QueueWorkspace({
               Book appointment
             </button>
           )}
+          {operate && counter && (
+            <button
+              type="button"
+              disabled={!!counter.currentTokenId}
+              onClick={() =>
+                run(async () => {
+                  await saveHours(session, {
+                    ...counter,
+                    offline: !counter.offline,
+                  });
+                  changed();
+                  return counter.offline ? "Counter online" : "Counter offline";
+                })
+              }
+            >
+              {counter.offline ? "Go online" : "Take offline"}
+            </button>
+          )}
           {operate && permissions.queue.canWrite && (
             <button
               disabled={
                 !counter ||
+                counter.offline ||
                 !!counter.currentTokenId ||
-                date !== new Date().toLocaleDateString("sv-SE")
+                date !== today
               }
               onClick={() => post("counters/" + counterId + "/call-next")}
             >
@@ -443,12 +440,13 @@ function QueueWorkspace({
       </fieldset>
       <fieldset disabled={busy || (!customer && catalogLoading)}>
         {customer && tracked && (
-          <article className="tracking" role="status">
-            {position || "Checking position..."}
-            <button className="link" onClick={() => track(undefined)}>
-              Stop tracking
-            </button>
-          </article>
+          <TicketTracking
+            key={tracked}
+            id={tracked}
+            session={session}
+            changed={changed}
+            stop={() => track(undefined)}
+          />
         )}
         {error && <p role="alert">{error}</p>}
         {customer && ticketsError && <p role="alert">{ticketsError}</p>}
@@ -515,10 +513,11 @@ function QueueWorkspace({
                 !t.providerId ||
                 t.providerId === counterId) &&
               [
-                t.tokenNumber,
+                t.displayToken,
                 t.providerName,
                 t.bookingDate,
-                services.find((s) => s.serviceId === t.serviceId)?.name,
+                t.serviceName ??
+                  services.find((s) => s.serviceId === t.serviceId)?.name,
               ]
                 .join(" ")
                 .toLowerCase()
@@ -529,9 +528,10 @@ function QueueWorkspace({
             const assigned = operate && counter?.currentTokenId === t.tokenId;
             return (
               <article key={t.tokenId}>
-                <strong>#{t.tokenNumber}</strong>
+                <strong>#{t.displayToken}</strong>
                 <div>
-                  {services.find((s) => s.serviceId === t.serviceId)?.name}
+                  {t.serviceName ??
+                    services.find((s) => s.serviceId === t.serviceId)?.name}
                   <br />
                   <small>
                     {t.bookingDate} {t.appointmentTime?.slice(0, 5)}{" "}
@@ -558,7 +558,7 @@ function QueueWorkspace({
                           if (reason?.trim()) post(path + "cancel", { reason });
                           return;
                         }
-                        if (confirm("Cancel token #" + t.tokenNumber + "?"))
+                        if (confirm("Cancel token #" + t.displayToken + "?"))
                           post(path + "cancel");
                       }}
                     >
@@ -608,8 +608,4 @@ function QueueWorkspace({
       </fieldset>
     </>
   );
-}
-
-function lastBookingDate(today: string) {
-  return new Date(Date.parse(today) + 15 * 86400000).toISOString().slice(0, 10);
 }

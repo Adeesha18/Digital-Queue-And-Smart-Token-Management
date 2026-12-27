@@ -1,5 +1,5 @@
-﻿.admin-tabs {
-  grid-template-columns: repeat(4, 1fr);
+.admin-tabs {
+  grid-template-columns: repeat(5, 1fr);
 }
 .management {
   max-width: 840px;
@@ -54,4 +54,74 @@
   .admin-tabs {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.form-grid,
+.break-row,
+.queue-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 16px;
+  align-items: end;
+  margin: 16px 0;
+}
+.configuration label {
+  display: block;
+  font-weight: 500;
+}
+.configuration input:not([type="checkbox"]),
+.configuration select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 10px;
+  border: 1px solid #cfc9e2;
+  border-radius: 9px;
+  background: white;
+  color: #242134;
+  font: inherit;
+}
+.configuration input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  accent-color: #6042dd;
+}
+details.configuration {
+  flex-basis: 100%;
+}
+.live-ticket {
+  border: 1px solid #d9d1ff;
+  border-radius: 20px;
+  padding: clamp(16px, 3vw, 32px);
+  background: #faf9ff;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.live-ticket h2 {
+  font-size: 2.25rem;
+  color: #5137b8;
+  margin: 10px 0;
+}
+.live-ticket article {
+  justify-content: space-between;
+}
+.queue-numbers span {
+  background: white;
+  border: 1px solid #e3dff4;
+  border-radius: 12px;
+  padding: 14px;
+}
+.queue-numbers b {
+  display: block;
+  font-size: 1.35rem;
+  margin-top: 6px;
+}
+.live-ticket small {
+  color: #514c67;
+}
+
+.configuration .link {
+  margin: 6px 10px 6px 0;
 }

@@ -1,3 +1,4 @@
+import ServiceForm from "./ServiceForm";
 import { useState } from "react";
 import { request, type Session, type Service } from "../../config/api";
 import type { Permissions } from "../../hooks/usePermissions";
@@ -61,75 +62,15 @@ export default function ServiceEditor({
             )}
         </article>
       ) : (
-        <form
-          className="service-editor"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            const openDays = data.getAll("days").map(Number);
-            if (!openDays.length) {
-              setError("Select at least one open day.");
-              return;
-            }
-            save({
-              name: data.get("name"),
-              dailyTokenLimit: Number(data.get("limit")),
-              openDays,
-            });
+        <ServiceForm
+          service={current}
+          session={session}
+          save={save}
+          cancel={() => {
+            setEditing(undefined);
+            setError("");
           }}
-        >
-          <label>
-            Service name
-            <input
-              required
-              maxLength={150}
-              name="name"
-              defaultValue={current?.name}
-            />
-          </label>
-          <label>
-            Daily token limit
-            <input
-              required
-              type="number"
-              min={1}
-              max={2147483647}
-              name="limit"
-              defaultValue={current?.dailyTokenLimit}
-            />
-          </label>
-          <fieldset>
-            <legend>Open days</legend>
-            <article>
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
-                (day, index) => (
-                  <label key={day}>
-                    <input
-                      type="checkbox"
-                      name="days"
-                      value={index}
-                      defaultChecked={current?.openDays.includes(index)}
-                    />
-                    {day}
-                  </label>
-                ),
-              )}
-            </article>
-          </fieldset>
-          <article>
-            <button>Save service</button>
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                setEditing(undefined);
-                setError("");
-              }}
-            >
-              Cancel
-            </button>
-          </article>
-        </form>
+        />
       )}
       {error && <p role="alert">{error}</p>}
     </fieldset>

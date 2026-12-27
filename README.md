@@ -7,6 +7,12 @@
 
 The React app is the supported client. The console client has been retired. Token history and administrator counter editing or reassignment are available through authenticated API endpoints documented in Swagger. The React app currently has no screens for those operations.
 
+## Deployment and configuration
+
+Each organization uses its own deployment and SQL Server database. There is no tenant switch. Development seeds a hospital on a fresh database only. For a clean setup set `$env:SeedDemo = "false"` before the first migration. Production should supply `ConnectionStrings__DigitalQueue`, `Jwt__Key` and `Urls` through private environment settings, serve HTTPS and proxy both /api and /hubs on the frontend origin. Do not commit credentials.
+
+After signing in as Admin, open Organization to configure contact details, type, holidays and booking defaults. In Services enter an average duration, prefix, daily limit and hours. Select each weekday or apply one schedule to all selected days. Add breaks, check capacity, then create counters and assign staff. Changing industry does not replace services or historical data. Customers can book a shared token or preferred time and track live progress. See [calendar rules and API changes](BE/README.md#calendar-and-tracking-api).
+
 ## Run locally (PowerShell)
 
 Install the .NET 10 SDK, SQL Server and Node.js 24. Start both terminals at the repository root. For a fresh setup, configure the JWT signing key as described in the [backend setup](BE/README.md).
