@@ -20,6 +20,8 @@ Set `ConnectionStrings:DigitalQueue` in Development user secrets or the ignored 
 
 Supply a unique, stable signing key through `Jwt__Key` or Development user secrets. For a new local setup, generate and store it with PowerShell 7. Startup requires a Base64 key containing at least 32 random bytes. Use `Jwt:AccessTokenExpirationMinutes` to set how long new tokens last (60 minutes by default).
 
+The default token issuer is `DigitalQueue` and the audience is `DigitalQueue.Clients`. Set `Jwt__Issuer` and `Jwt__Audience` if your deployment uses different values. Changing either value invalidates existing tokens that use the old value.
+
 ```powershell
 dotnet user-secrets set 'Jwt:Key' ([Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))) --project DigitalQueue
 ```
@@ -130,6 +132,8 @@ The MVC transaction filter uses SQL Server serializable isolation and a shared s
 Login is a read-only operation outside the serializable transaction. Each API process limits login to 30 requests per source IP and five attempts per normalized email and source IP per 60-second window. Limited requests receive HTTP 429 with `Retry-After`. Requests from a different IP have their own account allowance. Behind a reverse proxy, configure trusted forwarded headers to preserve the client IP.
 
 ## SQL Server acceptance checks
+
+Run these checks manually on a disposable development database. This repository does not run SQL Server integration tests, builds, or dependency audits automatically on pull requests. A successful local build verifies compilation. To verify concurrency and rollback, exercise simultaneous requests and failures against SQL Server.
 
 On a fresh approved database, verify these with separate authenticated API sessions:
 
