@@ -8,7 +8,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         await scope.CheckAccess(serviceId, null, ct);
         if (date == scope.Today)
             await scope.Activate(serviceId, ct);
-        return (await queue.Daily(scope.Staff, serviceId, date, PageNumber(page), ct)).Select(t => Describe(t) with { PatientName = t.User.Name }).ToArray();
+        return (await queue.Daily(scope.Staff, serviceId, date, PageNumber(page), ct)).Select(Describe).ToArray();
     }
 
     public async Task<Tracking> Position(long tokenId, CancellationToken ct)

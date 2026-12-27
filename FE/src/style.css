@@ -330,3 +330,99 @@ article input {
 .service-editor article label {
   margin: 0;
 }
+.portal,
+.metrics {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 26px;
+}
+.portal {
+  grid-template-columns: 1fr 1fr;
+  padding: 5px;
+  background: #f1effb;
+  border-radius: 14px;
+}
+.portal button {
+  min-height: 42px;
+  font-size: 14px;
+}
+.portal button[aria-pressed="false"] {
+  background: transparent;
+  color: #554f70;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 1190px;
+}
+main > header {
+  margin-bottom: 36px;
+}
+.eyebrow {
+  color: #6145bc;
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.metrics {
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  margin-top: 22px;
+}
+.metrics div,
+.tracking {
+  background: #f3f1fc;
+  padding: 16px;
+  border-radius: 14px;
+  color: #514971;
+  font-size: 14px;
+}
+.metrics strong {
+  display: block;
+  font-size: 27px;
+  margin-top: 8px;
+  color: #29204c;
+}
+.metrics div:first-child,
+.metrics div:first-child strong {
+  background: #5439bf;
+  color: white;
+}
+main article input,
+main select {
+  border: 1px solid #dad6ea;
+  padding: 0 12px;
+  border-radius: 10px;
+  min-width: 145px;
+  background: white;
+}
+main article button:not(.link),
+main fieldset header button:not(.link) {
+  min-height: 44px;
+  padding: 0 18px;
+}
+.badge {
+  font-size: 13px;
+  color: #166153;
+  background: #e1f6ef;
+  border-radius: 30px;
+  padding: 7px 13px;
+}
+.tracking {
+  justify-content: space-between;
+  font-weight: 600;
+}
+main small {
+  color: #615c74;
+}
+@media (max-width: 600px) {
+  main article input,
+  main select {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

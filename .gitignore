@@ -4,6 +4,9 @@ obj/
 .vs/
 *.user
 .env
+.env.*
+!.env.example
+appsettings.local.json
 
 .agents/skills/ai-code-review/SKILL.md
 .agents/skills/digital-queue-pr-review/SKILL.md

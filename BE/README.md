@@ -1,6 +1,6 @@
 # Digital Queue — Phase 1
 
-One facility, date-only bookings, SQL Server, .NET 10. The console uses HTTP only.
+One facility, date-only bookings, SQL Server, .NET 10.
 
 ```text
 DigitalQueue.slnx
@@ -10,15 +10,13 @@ DigitalQueue.Data/           Entities, Configurations, Repositories/Interfaces, 
                              DigitalQueueDbContext, Migrations
   references                 DigitalQueue.Common
 DigitalQueue.Common/         Enums (UserRole, TokenStatus)
-DigitalQueue.ConsoleClient/  Menus, Models, DigitalQueueApiClient, Program, settings
-  references                 no other project
 ```
 
 ## Local setup (PowerShell, from the BE folder)
 
 Install the .NET 10 SDK and SQL Server. Use an **approved, new local development database**. This example uses the default local instance with Windows authentication. Change the instance name if needed. Do not point these commands at an existing shared database. TrustServerCertificate is for local development only.
 
-Set `ConnectionStrings:DigitalQueue` in `DigitalQueue/appsettings.json` to your SQL Server connection string. For example, use `Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True` for a local database with Windows authentication.
+Set `ConnectionStrings:DigitalQueue` in Development user secrets or the ignored `DigitalQueue/appsettings.local.json` file. For deployed environments, set `ConnectionStrings__DigitalQueue` through your deployment's secret store. For a local database with Windows authentication, use a connection string such as `Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True`.
 
 Supply a unique, stable signing key through `Jwt__Key` or Development user secrets. For a new local setup, generate and store it with PowerShell 7. Startup requires a Base64 key containing at least 32 random bytes. Use `Jwt:AccessTokenExpirationMinutes` to set how long new tokens last (60 minutes by default).
 
@@ -52,7 +50,7 @@ When you change the EF model, replace `YourMigrationName` with a descriptive nam
 
 ### City General Hospital development data
 
-On an approved local development database, opt in to seed the active City General Hospital provider, five accounts, and six active services. The commands below use the case-sensitive demo password `Admin` for all five accounts. The seeder hashes each password on account creation.
+On an approved local development database, opt in to seed the active City General Hospital provider, five accounts, and six active services. The seeder hashes each password on account creation.
 
 | Account | Email | Role | Password setting under `HospitalSeed:Passwords` |
 | --- | --- | --- | --- |
@@ -62,12 +60,15 @@ On an approved local development database, opt in to seed the active City Genera
 | Hospital Staff 3 | hospital.staff3@example.com | Staff | `Staff3` |
 | Default Customer | customer@example.com | Customer | `Customer` |
 
-Save the demo password in local user secrets and start the API using its Development launch profile. Use these shared credentials only on a private local development database.
+Choose a unique password for each account and save it in local user secrets before starting the API with its Development launch profile. In PowerShell 7, use masked prompts to enter the passwords.
 
 ```powershell
 foreach ($account in 'Admin', 'Staff1', 'Staff2', 'Staff3', 'Customer') {
-    dotnet user-secrets set "HospitalSeed:Passwords:${account}" 'Admin' --project DigitalQueue
+    $seedPassword = Read-Host "Password for ${account}" -MaskInput
+    dotnet user-secrets set "HospitalSeed:Passwords:${account}" $seedPassword --project DigitalQueue
+    if ($LASTEXITCODE -ne 0) { throw "Could not save the password for ${account}." }
 }
+Remove-Variable seedPassword
 dotnet user-secrets set 'HospitalSeed:Enabled' 'true' --project DigitalQueue
 dotnet run --project DigitalQueue
 ```
@@ -78,26 +79,33 @@ Subsequent startup runs preserve existing accounts, passwords, and service setti
 
 ### Manual administrator setup
 
-If you are setting up the API without the hospital seed, provision a private administrator with a unique password of 10–128 characters. In PowerShell 7, enter the credentials interactively.
+After configuring SQL Server and applying migrations, open **Windows Command Prompt (cmd.exe)** in the `BE` folder. From the repository root, use `cd BE`.
+
+Run the command from `BE`. It targets the runnable API project at [DigitalQueue/DigitalQueue.csproj](DigitalQueue/DigitalQueue.csproj). The provisioning code is in [DigitalQueue/Program.cs](DigitalQueue/Program.cs). The API uses `DigitalQueue.Data` for database access and `DigitalQueue.Common` for shared types. The build resolves both dependencies automatically.
+
+Paste this single command to build the API and create an administrator.
+
+```cmd
+powershell.exe -NoProfile -Command "$env:Admin__Name = Read-Host 'Administrator name'; $env:Admin__Email = Read-Host 'Administrator email'; $password = Read-Host 'Administrator password' -AsSecureString; $env:Admin__Password = [System.Net.NetworkCredential]::new('', $password).Password; dotnet run --project DigitalQueue --launch-profile DigitalQueue -- --provision-admin; exit $LASTEXITCODE"
+```
+
+Enter a display name (up to 150 characters), the email address you'll use to sign in, and a unique password of 10–128 characters. The password prompt masks what you type. When you see `Administrator created.`, start the API with `dotnet run --project DigitalQueue` and sign in using that email and password.
+
+You can also provision the administrator directly in PowerShell 7.
 
 ```powershell
+$env:Admin__Name = Read-Host 'Administrator name'
 $env:Admin__Email = Read-Host 'Administrator email'
 $env:Admin__Password = Read-Host 'Administrator password' -MaskInput
 try {
     dotnet run --project DigitalQueue --no-build -- --provision-admin
 } finally {
-    Remove-Item Env:Admin__Email, Env:Admin__Password
+    Remove-Item Env:Admin__Name, Env:Admin__Email, Env:Admin__Password
 }
 dotnet run --project DigitalQueue --no-build
 ```
 
-Provisioning is a one-time CLI operation. Keep the API shell open. In a **second** terminal:
-
-```powershell
-dotnet run --project DigitalQueue.ConsoleClient --no-build
-```
-
-If you change `Urls` in the API settings, update `ApiBaseUrl` in the console client's appsettings.json to match and include the trailing `/api/`. Use HTTPS outside loopback. Changing the signing key invalidates existing JWTs. Environment variables and .NET user secrets in Development can override the API settings. Logout clears the local bearer header, and issued JWTs remain valid until they expire. Passwords are hashed with ASP.NET Core Identity.
+Provisioning is a one-time CLI operation. Changing the signing key invalidates existing JWTs. Environment variables and .NET user secrets in Development can override the API settings. Passwords are hashed with ASP.NET Core Identity.
 
 ## Test the API with Swagger
 
@@ -123,14 +131,7 @@ Login is a read-only operation outside the serializable transaction. Each API pr
 
 ## SQL Server acceptance checks
 
-CI runs the SQL Server integration tests for last-slot booking, same-counter and two-counter claims, rollback after SQL writes, and login throttling. To run locally, give the suite an approved SQL Server connection with permission to create and drop disposable databases. The suite generates a fresh database name per test.
-
-```powershell
-$env:DIGITALQUEUE_TEST_SQL = 'Server=localhost;Integrated Security=True;TrustServerCertificate=True'
-dotnet test DigitalQueue.IntegrationTests
-```
-
-On a fresh approved database, verify these with separate console sessions:
+On a fresh approved database, verify these with separate authenticated API sessions:
 
 - Reject invalid credentials, inactive accounts, customer role escalation, other customers' history and unassigned staff actions.
 - Test yesterday, today, +15, +16, closed days and duplicate bookings. Cancel and rebook: the next number increases. Restart the API and verify persistence.
@@ -142,7 +143,7 @@ On a fresh approved database, verify these with separate console sessions:
 
 Separate Level 1 smart-rule and queue-validation enhancements, holiday exceptions and missed-day automation require a later decision. Level 2 forecasting, analytics, priority, time slots, notifications, real-time push, multiple facilities and web/mobile clients are outside this phase. The four supplied Markdown documents define this implementation; the original PDF was not in the supplied folder.
 
-Suggested commit: `Implement Phase 1 digital queue API, SQL Server persistence and console client`
+Suggested commit: `Implement Phase 1 digital queue API and SQL Server persistence`
 
 Suggested PR: **Digital Queue: Phase 1 core application** — Adds authenticated customer, staff and admin workflows, atomic token allocation, FIFO processing, history, baseline estimates, daily reports and the initial EF migration. Include local SQL Server acceptance results before merge.
 
