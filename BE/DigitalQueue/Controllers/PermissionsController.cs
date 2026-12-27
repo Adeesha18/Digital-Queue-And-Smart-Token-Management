@@ -5,6 +5,6 @@ namespace DigitalQueue.Controllers;
 [ApiController, Authorize]
 public sealed class PermissionsController : ControllerBase
 {
-    [HttpGet("api/permissions/me")]
+    [HttpGet(ApiRoutes.Permissions)]
     public AccessPermissions Get() => PermissionService.For(User);
 }

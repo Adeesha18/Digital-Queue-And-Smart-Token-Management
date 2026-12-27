@@ -2,12 +2,12 @@ namespace DigitalQueue.Configuration;
 
 internal sealed class AdminSettings
 {
-    [Required, StringLength(150)]
-    public string Name { get; init; } = "Administrator";
+    [Required, StringLength(Limits.NameLength)]
+    public string Name { get; init; } = Defaults.Administrator;
 
-    [Required, EmailAddress, StringLength(254)]
+    [Required, EmailAddress, StringLength(Limits.EmailLength)]
     public string Email { get; init; } = "";
 
-    [Required, StringLength(128, MinimumLength = 10)]
+    [Required, StringLength(Limits.PasswordLength, MinimumLength = Limits.MinPasswordLength)]
     public string Password { get; init; } = "";
 }

@@ -4,11 +4,11 @@ namespace DigitalQueue.Controllers;
 public sealed class ServicesController(IServiceManagementService service, ICounterRepository counters, ITokenRepository tokens,
     IQueueRepository queue, IReportRepository reports, RequestScope scope, IServiceRepository catalog, ServiceCalendar calendar) : ControllerBase
 {
-    [HttpGet("api/services")]
+    [HttpGet(ApiRoutes.Services)]
 
     public Task<ServiceInfo[]> List(CancellationToken ct) => service.List(ct);
 
-    [HttpGet("api/services/booking-window")]
+    [HttpGet(ApiRoutes.BookingWindow)]
     public IActionResult BookingWindow()
     {
         var holidays = scope.Organization.Holidays
@@ -19,18 +19,19 @@ public sealed class ServicesController(IServiceManagementService service, ICount
         return Ok(new { scope.Today, scope.LastDate, Holidays = holidays });
     }
 
-    [HttpGet("api/services/performance")]
-    [Authorize(Policy = PermissionService.ManageServices)]
+    [HttpGet(ApiRoutes.Performance)]
+    [Authorize(Policy = Policies.ManageServices)]
     public async Task<ServicePerformance[]> Performance(CancellationToken ct)
     {
         var items = await catalog.List(false, null, ct);
         var desks = await counters.List(null, null, ct);
+        await scope.Activate(null, ct);
         var waiting = await queue.WaitingCounts(scope.Today, ct);
         var result = new List<ServicePerformance>(items.Count);
         foreach (var item in items)
         {
             var samples = (await reports.Recent(item.ServiceId, ct)).Where(m => m > 0).ToArray();
-            double? actual = samples.Length >= ServiceCalendar.MinimumSamplesForActualAverage
+            double? actual = samples.Length >= CalendarRules.MinimumSamplesForActualAverage
                 ? Math.Round(samples.Average(), 1)
                 : null;
             result.Add(new(
@@ -46,8 +47,8 @@ public sealed class ServicesController(IServiceManagementService service, ICount
         return result.ToArray();
     }
 
-    [HttpGet("api/services/{serviceId}/providers")]
-    [Authorize(Policy = PermissionService.BookTokens)]
+    [HttpGet(ApiRoutes.Providers)]
+    [Authorize(Policy = Policies.BookTokens)]
     public async Task<IActionResult> Providers(long serviceId, DateOnly date, CancellationToken ct)
     {
         var availability = await service.Availability(serviceId, date, ct);
@@ -56,11 +57,12 @@ public sealed class ServicesController(IServiceManagementService service, ICount
         var today = date == scope.Today;
         var effective = calendar.ServiceDay(item, (byte)date.DayOfWeek);
         var holiday = calendar.Holiday(date);
-        var isOpenDay = holiday == null && effective.IsOpen;
+        var isOpenDay = item.IsActive && holiday == null && effective.IsOpen;
         var available = availability.IsOpen && availability.Remaining > 0 && item.Appointments && scope.Organization.Appointments;
         var reserved = (await tokens.Reserved(serviceId, date, ct)).ToHashSet();
 
         var activeDesks = desks.Where(c => c.IsActive && (!today || !c.Offline)).ToList();
+        if (today) await scope.Activate(serviceId, ct);
         var waitingList = today ? await queue.WaitingQueue(serviceId, date, ct) : [];
         int? estimatedWait = null;
         if (today && isOpenDay && activeDesks.Count > 0)
@@ -93,7 +95,9 @@ public sealed class ServicesController(IServiceManagementService service, ICount
             Closes = isOpenDay ? effective.Closes : (TimeOnly?)null,
             AverageMinutes = item.EstimatedDurationMinutes,
             WaitingCount = today ? waitingList.Count : 0,
-            AvailableCounters = activeDesks.Count,
+            AvailableCounters = today
+                ? activeDesks.Count(c => item.IsActive && calendar.OpenNow(item, c) && !c.Tokens.Any(t => t.OccupiesCounter))
+                : activeDesks.Count(c => isOpenDay && calendar.Windows(item, date, c).Any(w => w.Length >= calendar.Duration(item))),
             EstimatedWaitMinutes = estimatedWait,
             NextBreak = nextBreak,
             Providers = activeDesks.Where(_ => available).Select(c => new
@@ -104,10 +108,10 @@ public sealed class ServicesController(IServiceManagementService service, ICount
         });
     }
 
-    public record Preview(Hours Hours, [Range(1, 1440)] int Minutes, long? ServiceId);
+    public record Preview(Hours Hours, [Range(1, CalendarRules.MinutesPerDay)] int Minutes, long? ServiceId);
 
-    [HttpPost("api/services/capacity")]
-    [Authorize(Policy = PermissionService.ManageServices)]
+    [HttpPost(ApiRoutes.Capacity)]
+    [Authorize(Policy = Policies.ManageServices)]
     public async Task<IActionResult> Capacity(Preview input, CancellationToken ct)
     {
         var day = input.Hours;
@@ -129,20 +133,20 @@ public sealed class ServicesController(IServiceManagementService service, ICount
         });
     }
 
-    [HttpPost("api/services")]
-    [Authorize(Policy = PermissionService.ManageServices)]
+    [HttpPost(ApiRoutes.Services)]
+    [Authorize(Policy = Policies.ManageServices)]
     public Task<ServiceInfo> Create(ServiceRequest request, CancellationToken ct) => service.Create(request, ct);
 
-    [HttpPut("api/services/{serviceId}")]
-    [Authorize(Policy = PermissionService.ManageServices)]
+    [HttpPut(ApiRoutes.Service)]
+    [Authorize(Policy = Policies.ManageServices)]
     public Task<ServiceInfo> Update(long serviceId, ServiceRequest request, CancellationToken ct) => service.Update(serviceId, request, ct);
 
-    [HttpPatch("api/services/{serviceId}/status")]
-    [Authorize(Policy = PermissionService.ManageServices)]
+    [HttpPatch(ApiRoutes.ServiceStatus)]
+    [Authorize(Policy = Policies.ManageServices)]
     public Task<ServiceInfo> Status(long serviceId, StatusRequest request, CancellationToken ct) => service.Status(serviceId, request, ct);
 
-    [HttpGet("api/services/{serviceId}/availability")]
-    [Authorize(Policy = PermissionService.BookTokens)]
+    [HttpGet(ApiRoutes.Availability)]
+    [Authorize(Policy = Policies.BookTokens)]
     public Task<Availability> Availability(long serviceId, DateOnly date, CancellationToken ct) => service.Availability(serviceId, date, ct);
 
 }

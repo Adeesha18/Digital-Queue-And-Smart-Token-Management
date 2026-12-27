@@ -44,17 +44,17 @@ public sealed class QueueNotifications(IHubContext<QueueHub> hub, ILogger<QueueN
         if (!all && services.Count == 0) return;
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Defaults.NotificationTimeoutSeconds));
             var affected = db.Tokens.AsNoTracking().Where(t => t.IsActiveBooking && t.BookingDate == today && t.User.IsActive);
             if (!all) affected = affected.Where(t => services.Contains(t.ServiceId));
             owners.UnionWith(await affected.Select(t => t.UserId).Distinct().ToListAsync(timeout.Token));
             if (owners.Count > 0)
-                await hub.Clients.Users(owners.Select(id => id.ToString()).ToArray()).SendAsync("QueueChanged", timeout.Token);
+                await hub.Clients.Users(owners.Select(id => id.ToString()).ToArray()).SendAsync(ApiMetadata.QueueChanged, timeout.Token);
         }
         catch (Exception ex)
         {
             // A failed notification must never turn a committed booking into an apparent failure.
-            log.LogWarning("Queue refresh deferred to polling: {Type}", ex.GetType().Name);
+            log.LogWarning(Messages.RefreshDeferred, ex.GetType().Name);
         }
     }
 }

@@ -28,16 +28,16 @@ public sealed class UserService(IAuthService auth, IUserRepository users, ICount
     private async Task<Account> Update(long id, bool? active, long[]? ids, CancellationToken ct)
     {
         var user = Found(await users.Find(id, ct));
-        Require(user.Role == UserRole.Staff, "Not a staff account.", 400);
+        Require(user.Role == UserRole.Staff, Messages.NotStaff, StatusCodes.Status400BadRequest);
         var existing = await counters.Assignments(id, ct);
         var current = existing.Where(a => a.IsActive).Select(a => a.CounterId).ToArray();
         if (ids != null)
         {
-            Require(user.IsActive && await counters.ActiveCount(null, ids, ct) == ids.Length, "Choose active staff and counters.");
+            Require(user.IsActive && await counters.ActiveCount(null, ids, ct) == ids.Length, Messages.InvalidAssignments);
         }
         ids ??= current;
         var removed = active == false ? current : current.Except(ids).ToArray();
-        Require(removed.Length == 0 || !await counters.Busy(removed, ct), "Cannot withdraw staff from a busy counter.");
+        Require(removed.Length == 0 || !await counters.Busy(removed, ct), Messages.BusyAssignment);
         user.IsActive = active ?? user.IsActive;
         foreach (var assignment in existing)
         {

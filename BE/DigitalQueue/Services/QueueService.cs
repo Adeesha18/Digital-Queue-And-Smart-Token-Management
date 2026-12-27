@@ -4,7 +4,7 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
 {
     public async Task<Ticket[]> Daily(long serviceId, DateOnly date, int? page, CancellationToken ct)
     {
-        Require(date != default, "Date required.", 400);
+        Require(date != default, Messages.DateRequired, StatusCodes.Status400BadRequest);
         await scope.CheckAccess(serviceId, null, ct);
         if (date == scope.Today)
             await scope.Activate(serviceId, ct);
@@ -24,12 +24,12 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
     {
         var counter = Found(await counters.Find(counterId, ct));
         await scope.CheckAccess(counter.ServiceId, counterId, ct);
-        Require(counter.IsActive && counter.Service.IsActive, "Counter or service inactive.");
+        Require(counter.IsActive && counter.Service.IsActive, Messages.CounterInactive);
         var service = Found(await services.Find(counter.ServiceId, ct));
-        Require(calendar.OpenNow(service, counter), "Counter offline, closed or on break.");
-        Require(!counter.Tokens.Any(x => x.OccupiesCounter), "Counter busy.");
+        Require(calendar.OpenNow(service, counter), Messages.CounterClosed);
+        Require(!counter.Tokens.Any(x => x.OccupiesCounter), Messages.CounterBusy);
         await scope.Activate(counter.ServiceId, ct);
-        var token = await queue.Next(counterId, counter.ServiceId, scope.Today, ct) ?? throw new RequestFailure(409, "No waiting tokens.");
+        var token = await queue.Next(counterId, counter.ServiceId, scope.Today, ct) ?? throw new RequestFailure(StatusCodes.Status409Conflict, Messages.NoWaiting);
         token.CounterId = counterId;
         Change(token, TokenStatus.Called, scope.Id);
         await queue.Save(ct);
@@ -56,8 +56,8 @@ public sealed class QueueService(IQueueRepository queue, ITokenRepository tokens
         var token = Found(await tokens.Find(id, ct));
         await scope.CheckAccess(token.ServiceId, token.CounterId, ct);
         var expected = next == TokenStatus.Completed ? TokenStatus.InService : TokenStatus.Called;
-        Require(token.Status == expected && token.CounterId != null, "Invalid token transition.");
-        Require(next != TokenStatus.Skipped || !string.IsNullOrWhiteSpace(reason), "Skip reason required.", 400);
+        Require(token.Status == expected && token.CounterId != null, Messages.InvalidTransition);
+        Require(next != TokenStatus.Skipped || !string.IsNullOrWhiteSpace(reason), Messages.SkipReasonRequired, StatusCodes.Status400BadRequest);
         Change(token, next, scope.Id, reason);
         await queue.Save(ct);
         return Describe(token);

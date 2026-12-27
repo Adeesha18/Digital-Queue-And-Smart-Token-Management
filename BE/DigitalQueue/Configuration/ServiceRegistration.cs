@@ -6,7 +6,7 @@ internal static class ServiceRegistration
 {
     public static void AddDigitalQueueServices(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(configuration["FacilityTimeZone"]!));
+        services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(configuration[ConfigKeys.TimeZone]!));
         services.AddHttpContextAccessor();
         services.AddScoped<RequestScope>();
         services.AddScoped<ServiceCalendar>();

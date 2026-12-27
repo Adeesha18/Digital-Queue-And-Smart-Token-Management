@@ -9,10 +9,10 @@ public sealed class OrganizationWorkingDayConfiguration : IEntityTypeConfigurati
     public void Configure(EntityTypeBuilder<OrganizationWorkingDay> b)
     {
         b.HasKey(x => x.OrganizationWorkingDayId);
-        b.ToTable("OrganizationWorkingDays", t =>
+        b.ToTable(DatabaseSchema.OrganizationWorkingDays, t =>
         {
-            t.HasCheckConstraint("CK_OrganizationWorkingDay_Day", "DayOfWeek <= 6");
-            t.HasCheckConstraint("CK_OrganizationWorkingDay_Hours", "Opens < Closes");
+            t.HasCheckConstraint(DatabaseSchema.OrganizationWeekdayConstraint, DatabaseSchema.WeekdayRule);
+            t.HasCheckConstraint(DatabaseSchema.OrganizationWorkingDayHoursConstraint, DatabaseSchema.OrganizationWorkingDayHoursRule);
         });
         b.HasIndex(x => new { x.ServiceProviderId, x.DayOfWeek }).IsUnique();
         b.HasOne(x => x.ServiceProvider).WithMany(p => p.WorkingDays)

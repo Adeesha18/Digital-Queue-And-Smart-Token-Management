@@ -34,14 +34,14 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         await scope.CheckAccess(desk.ServiceId, id, ct);
         var before = Info(desk);
         SettingsStore.CheckVersion(desk.Version, input.Version);
-        Require(!desk.Tokens.Any(t => t.OccupiesCounter), "Complete the current ticket first.");
+        Require(!desk.Tokens.Any(t => t.OccupiesCounter), Messages.FinishCurrentTicket);
         var service = Found(await services.Find(desk.ServiceId, ct));
         var hoursChanged = input.Opens != desk.Opens || input.Closes != desk.Closes || !input.Breaks.SequenceEqual(desk.Breaks);
         if (!scope.Admin)
             Allowed(!hoursChanged);
-        Require(input.Opens.HasValue == input.Closes.HasValue, "Supply both counter hours or neither.", 400);
+        Require(input.Opens.HasValue == input.Closes.HasValue, Messages.CounterHoursPair, StatusCodes.Status400BadRequest);
         if (hoursChanged)
-            Window.Validate(input.Opens ?? TimeOnly.MinValue, input.Closes ?? new TimeOnly(23, 59), input.Breaks);
+            Window.Validate(input.Opens ?? TimeOnly.MinValue, input.Closes ?? CalendarRules.LastMinute, input.Breaks);
         desk.Offline = input.Offline;
         desk.Opens = input.Opens;
         desk.Closes = input.Closes;
@@ -50,7 +50,7 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
             await store.ProtectAppointments(service, ct, desk);
         store.Touch(desk);
         await counters.Save(desk, ct);
-        await store.Audit($"Counter:{id}", before, Info(desk), ct);
+        await store.Audit(string.Format(AuditLabels.Counter, id), before, Info(desk), ct);
         return Info(desk);
     }
 
@@ -65,21 +65,21 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         var before = Info(c);
         if (c.CounterId != 0)
         {
-            Require(!await counters.Busy([c.CounterId], ct), "Counter busy.");
+            Require(!await counters.Busy([c.CounterId], ct), Messages.CounterBusy);
             if (active == false || (request != null && request.ServiceId != c.ServiceId))
-                Require(!await counters.HasUpcomingAppointments(c.CounterId, scope.Today, ct), "Counter has active appointments.");
+                Require(!await counters.HasUpcomingAppointments(c.CounterId, scope.Today, ct), Messages.ActiveAppointments);
         }
         if (request != null)
         {
             var target = Found(await services.Find(request.ServiceId, ct));
-            Require(target.IsActive, "Service inactive.");
+            Require(target.IsActive, Messages.ServiceInactive);
             calendar.ValidateCounter(target, c);
             c.Name = request.Name.Trim();
             c.ServiceId = request.ServiceId;
         }
         c.IsActive = active ?? c.IsActive;
         await counters.Save(c, ct);
-        await store.Audit($"Counter:{c.CounterId}", before, Info(c), ct);
+        await store.Audit(string.Format(AuditLabels.Counter, c.CounterId), before, Info(c), ct);
         return Info(c);
     }
 }

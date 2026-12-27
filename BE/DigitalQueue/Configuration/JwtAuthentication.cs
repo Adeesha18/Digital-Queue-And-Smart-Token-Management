@@ -8,16 +8,16 @@ internal static class JwtAuthentication
 {
     public static IServiceCollection AddDigitalQueueJwt(this IServiceCollection services, IConfiguration configuration)
     {
-        var settings = configuration.GetRequiredSection("Jwt").Get<JwtSettings>()!;
+        var settings = configuration.GetRequiredSection(ConfigKeys.Jwt).Get<JwtSettings>()!;
         if (string.IsNullOrWhiteSpace(settings.Issuer) || string.IsNullOrWhiteSpace(settings.Audience))
-            throw new InvalidOperationException("Set Jwt:Issuer and Jwt:Audience in DigitalQueue/appsettings.json.");
+            throw new InvalidOperationException(Messages.JwtIdentityRequired);
         if (settings.AccessTokenExpirationMinutes <= 0 || settings.ClockSkewSeconds < 0)
-            throw new InvalidOperationException("Set Jwt:AccessTokenExpirationMinutes to a positive integer and Jwt:ClockSkewSeconds to a nonnegative integer.");
+            throw new InvalidOperationException(Messages.JwtLifetimeInvalid);
 
         var encodedKey = settings.Key ?? "";
         var keyBytes = new byte[encodedKey.Length];
-        if (!Convert.TryFromBase64String(encodedKey, keyBytes, out var bytesWritten) || bytesWritten < 32)
-            throw new InvalidOperationException("Set Jwt:Key in appsettings.json to at least 32 random bytes encoded as Base64.");
+        if (!Convert.TryFromBase64String(encodedKey, keyBytes, out var bytesWritten) || bytesWritten < SecurityLimits.MinSigningKeyBytes)
+            throw new InvalidOperationException(Messages.JwtSigningKeyInvalid);
 
         var key = new SymmetricSecurityKey(keyBytes[..bytesWritten]);
         var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

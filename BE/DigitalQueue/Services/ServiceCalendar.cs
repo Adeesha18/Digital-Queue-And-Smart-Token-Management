@@ -3,20 +3,23 @@ namespace DigitalQueue.Services;
 // Minute offsets from local midnight. Half-open intervals never wrap into tomorrow.
 public readonly record struct Window(int Start, int End)
 {
-    public static int Minute(TimeOnly time) => time.Hour * 60 + time.Minute;
+    public static int Minute(TimeOnly time) => time.Hour * CalendarRules.MinutesPerHour + time.Minute;
     public static TimeOnly Clock(int minute) => TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(minute));
     public int Length => End - Start;
 
+    public bool ContainsSlot(int minute, int duration) =>
+        duration > 0 && minute >= Start && minute + duration <= End && (minute - Start) % duration == 0;
+
     public static void Validate(TimeOnly open, TimeOnly close, List<ServiceBreak> breaks)
     {
-        Require(open < close && WholeMinute(open) && WholeMinute(close), "Check opening and closing times.", 400);
-        Require(breaks != null && breaks.All(b => b != null && !string.IsNullOrWhiteSpace(b.Name) && b.Name.Length <= 80),
-            "Name every break.", 400);
+        Require(open < close && WholeMinute(open) && WholeMinute(close), Messages.InvalidHours, StatusCodes.Status400BadRequest);
+        Require(breaks != null && breaks.All(b => b != null && !string.IsNullOrWhiteSpace(b.Name) && b.Name.Length <= Limits.BreakNameLength),
+            Messages.BreakNameRequired, StatusCodes.Status400BadRequest);
         var cursor = open;
         foreach (var b in breaks!.OrderBy(b => b.Start))
         {
             Require(cursor <= b.Start && b.Start < b.End && b.End <= close && WholeMinute(b.Start) && WholeMinute(b.End),
-                "Breaks must be within hours and cannot overlap.", 400);
+                Messages.InvalidBreaks, StatusCodes.Status400BadRequest);
             cursor = b.End;
         }
         static bool WholeMinute(TimeOnly t) => t.Ticks % TimeSpan.TicksPerMinute == 0;
@@ -40,19 +43,17 @@ public readonly record struct EffectiveSchedule(bool IsOpen, TimeOnly Opens, Tim
 
 public sealed class ServiceCalendar(RequestScope scope)
 {
-    public const int MinimumSamplesForActualAverage = 5;
-
     public int Duration(Service service)
     {
         Require(service.EstimatedDurationMinutes > 0,
-            "Service does not have a configured average duration.", 409);
+            Messages.DurationRequired, StatusCodes.Status409Conflict);
         return service.EstimatedDurationMinutes;
     }
 
     public int EffectiveDuration(Service service, IEnumerable<double> samples)
     {
         var valid = samples.Where(m => m > 0).ToArray();
-        return valid.Length >= MinimumSamplesForActualAverage
+        return valid.Length >= CalendarRules.MinimumSamplesForActualAverage
             ? (int)Math.Ceiling(valid.Average())
             : Duration(service);
     }
@@ -84,13 +85,13 @@ public sealed class ServiceCalendar(RequestScope scope)
 
     public string? ClosureReason(Service service, DateOnly date)
     {
-        if (!service.IsActive) return "This service is currently disabled.";
+        if (!service.IsActive) return Messages.DisabledService;
         if (Holiday(date) is OrganizationHoliday holiday)
-            return $"Closed for {holiday.Name} holiday.";
+            return string.Format(Messages.HolidayClosure, holiday.Name);
         if (!OrgDay((byte)date.DayOfWeek).IsOpen)
-            return $"Organization is closed on {date.DayOfWeek}s.";
+            return string.Format(Messages.OrganizationClosed, date.DayOfWeek);
         if (!ServiceDay(service, (byte)date.DayOfWeek).IsOpen)
-            return $"{service.Name} is closed on {date.DayOfWeek}s.";
+            return string.Format(Messages.ServiceClosedOnDay, service.Name, date.DayOfWeek);
         return null;
     }
 
@@ -116,7 +117,7 @@ public sealed class ServiceCalendar(RequestScope scope)
             (date == scope.Today && desk.Offline))) yield break;
         int duration = Duration(service);
         foreach (var window in Windows(service, date, desk))
-            for (int minute = window.Start; minute + duration <= window.End; minute += duration)
+            for (int minute = window.Start; window.ContainsSlot(minute, duration); minute += duration)
                 if (existing || date > scope.Today || Window.Clock(minute) > scope.Now)
                     yield return Window.Clock(minute);
     }
@@ -124,17 +125,17 @@ public sealed class ServiceCalendar(RequestScope scope)
     public void ValidateCounter(Service service, Counter desk)
     {
         int duration = Duration(service);
-        for (byte day = 0; day < 7; day++)
+        for (byte day = 0; day < CalendarRules.DaysPerWeek; day++)
         {
             var effective = ServiceDay(service, day);
             if (!effective.IsOpen) continue;
             if (desk.Opens is TimeOnly open && desk.Closes is TimeOnly close)
             {
                 Require(open >= effective.Opens && close <= effective.Closes,
-                    $"Counter hours on {(DayOfWeek)day} must be within service hours ({effective.Opens:HH\\:mm}–{effective.Closes:HH\\:mm}).", 400);
+                    string.Format(Messages.CounterOutsideService, (DayOfWeek)day, effective.Opens, effective.Closes), StatusCodes.Status400BadRequest);
             }
             Require(Intervals(effective.Opens, effective.Closes, effective.Breaks, desk).Any(w => w.Length >= duration),
-                $"Counter hours must allow at least one service on {(DayOfWeek)day}.");
+                string.Format(Messages.CounterDurationConflict, (DayOfWeek)day));
         }
     }
 

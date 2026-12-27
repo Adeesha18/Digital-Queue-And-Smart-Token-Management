@@ -11,12 +11,12 @@ internal static class SwaggerConfiguration
     {
         services.AddSwaggerGen(options =>
         {
-            options.SwaggerDoc("v1", new OpenApiInfo { Title = "Digital Queue API", Version = "v1" });
+            options.SwaggerDoc(ApiMetadata.Version, new OpenApiInfo { Title = ApiMetadata.Title, Version = ApiMetadata.Version });
             options.AddSecurityDefinition(JwtBearerDefaults.AuthenticationScheme, new OpenApiSecurityScheme
             {
                 Type = SecuritySchemeType.Http,
-                Scheme = "bearer",
-                BearerFormat = "JWT"
+                Scheme = ApiMetadata.BearerScheme,
+                BearerFormat = ApiMetadata.TokenFormat
             });
             options.OperationFilter<BearerSecurityOperationFilter>();
         });

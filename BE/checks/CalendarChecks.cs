@@ -88,3 +88,8 @@ catch (RequestFailure failure) when (failure.Status == 400)
     Console.WriteLine("PASS counter outside service hours rejected");
 }
 
+
+var shifted = new Window(545, 605);
+Check(!shifted.ContainsSlot(555, 15), "An opening-time shift cannot strand a reservation between slots");
+Check(shifted.ContainsSlot(590, 15), "A full aligned appointment may finish exactly at closing");
+Check(!shifted.ContainsSlot(605, 15), "An appointment cannot start at closing");

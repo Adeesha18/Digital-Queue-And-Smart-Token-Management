@@ -11,7 +11,7 @@ internal sealed class JwtAccessTokenIssuer(JwtSettings settings, SigningCredenti
         var token = new JwtSecurityToken(
             settings.Issuer,
             settings.Audience,
-            [new("sub", user.UserId.ToString()), new("role", user.Role.ToString())],
+            [new(ApiMetadata.SubjectClaim, user.UserId.ToString()), new(ApiMetadata.RoleClaim, user.Role.ToString())],
             expires: DateTime.UtcNow.AddMinutes(settings.AccessTokenExpirationMinutes),
             signingCredentials: signing);
 

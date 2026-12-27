@@ -16,9 +16,9 @@ public sealed class AuthService(IUserRepository users, IPasswordHasher<User> has
     public async Task<Account> Create(RegisterRequest request, UserRole role, CancellationToken ct)
     {
         var email = request.Email.Trim().ToUpperInvariant();
-        Require(await users.Login(email, ct) == null, "Email already registered.");
+        Require(await users.Login(email, ct) == null, Messages.EmailRegistered);
         if (role == UserRole.Admin)
-            Require(!await users.HasAdmin(ct), "Administrator already provisioned.");
+            Require(!await users.HasAdmin(ct), Messages.AdminExists);
         var user = new User { Name = request.Name.Trim(), Email = email, Role = role, IsActive = true, CreatedAtUtc = DateTime.UtcNow };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
         await users.Add(user, ct);
@@ -30,7 +30,7 @@ public sealed class AuthService(IUserRepository users, IPasswordHasher<User> has
         var user = await users.Login(request.Email.Trim().ToUpperInvariant(), ct);
         var valid = hasher.VerifyHashedPassword(user ?? UnknownUser, user?.PasswordHash ?? UnknownPasswordHash, request.Password);
         if (user is not { IsActive: true } || valid == PasswordVerificationResult.Failed)
-            throw new RequestFailure(401, "Invalid credentials.");
+            throw new RequestFailure(StatusCodes.Status401Unauthorized, Messages.InvalidCredentials);
         return new(tokens.Issue(user), user.Role);
     }
 }

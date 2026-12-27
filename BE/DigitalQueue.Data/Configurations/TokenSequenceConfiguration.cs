@@ -8,9 +8,9 @@ public sealed class TokenSequenceConfiguration : IEntityTypeConfiguration<TokenS
     public void Configure(EntityTypeBuilder<TokenSequence> b)
     {
         b.HasKey(x => new { x.ServiceId, x.BookingDate });
-        b.ToTable("TokenSequence", t =>
+        b.ToTable(DatabaseSchema.TokenSequence, t =>
         {
-            t.HasCheckConstraint("CK_TokenSequence_Sequence", "LastTokenNumber >= 0");
+            t.HasCheckConstraint(DatabaseSchema.TokenSequenceConstraint, DatabaseSchema.TokenSequenceRule);
         });
         b.HasOne(x => x.Service).WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
 

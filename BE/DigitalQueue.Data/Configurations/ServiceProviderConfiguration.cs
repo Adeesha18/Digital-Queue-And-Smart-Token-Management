@@ -9,9 +9,9 @@ public sealed class ServiceProviderConfiguration : IEntityTypeConfiguration<Serv
     public void Configure(EntityTypeBuilder<ServiceProvider> b)
     {
         b.HasKey(x => x.ServiceProviderId);
-        b.Property(x => x.Name).HasMaxLength(150);
-        b.Property(x => x.Category).HasMaxLength(100);
-        b.Property(x => x.Description).HasMaxLength(500);
+        b.Property(x => x.Name).HasMaxLength(Limits.NameLength);
+        b.Property(x => x.Category).HasMaxLength(Limits.CategoryLength);
+        b.Property(x => x.Description).HasMaxLength(Limits.DescriptionLength);
         b.HasIndex(x => x.Name).IsUnique();
         b.HasMany(x => x.Holidays).WithOne(h => h.ServiceProvider)
             .HasForeignKey(h => h.ServiceProviderId).OnDelete(DeleteBehavior.Cascade);

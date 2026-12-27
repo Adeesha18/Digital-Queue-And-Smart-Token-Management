@@ -1,72 +1,66 @@
 namespace DigitalQueue.Controllers;
 
-public record WorkingDayItem([Range(0, 6)] byte Day, bool IsOpen, TimeOnly Opens, TimeOnly Closes);
-public record HolidayItem([Required, StringLength(100)] string Name, DateOnly Date);
-public record OrganizationSettings([Required, StringLength(150)] string Name, [Required] string Category,
-    [StringLength(500)] string? Description, [StringLength(500)] string? Address,
-    [Phone, StringLength(32)] string? Phone, [EmailAddress, StringLength(254)] string? Email,
-    [Required] string TimeZoneId, [Range(0, 365)] int AdvanceDays,
-    [Range(1, 8)] int Padding, [RegularExpression("[A-Za-z]{0,8}")] string? Prefix, bool Appointments,
+public record WorkingDayItem([Range(0, CalendarRules.LastWeekday)] byte Day, bool IsOpen, TimeOnly Opens, TimeOnly Closes);
+public record HolidayItem([Required, StringLength(Limits.HolidayNameLength)] string Name, DateOnly Date);
+public record OrganizationSettings([Required, StringLength(Limits.NameLength)] string Name, [Required] string Category,
+    [StringLength(Limits.DescriptionLength)] string? Description, [StringLength(Limits.DescriptionLength)] string? Address,
+    [Phone, StringLength(Limits.PhoneLength)] string? Phone, [EmailAddress, StringLength(Limits.EmailLength)] string? Email,
+    [Required] string TimeZoneId, [Range(0, Limits.AdvanceDays)] int AdvanceDays,
+    [Range(1, Limits.TokenDigits)] int Padding, [RegularExpression(Patterns.OrganizationPrefix)] string? Prefix, bool Appointments,
     TimeOnly Opens, TimeOnly Closes,
-    [Required, MinLength(7), MaxLength(7)] List<WorkingDayItem> WorkingDays,
-    [Required, MaxLength(366)] List<HolidayItem> Holidays,
+    [Required, MinLength(CalendarRules.DaysPerWeek), MaxLength(CalendarRules.DaysPerWeek)] List<WorkingDayItem> WorkingDays,
+    [Required, MaxLength(Limits.Holidays)] List<HolidayItem> Holidays,
     [Required] byte[] Version);
 
-[ApiController, Route("api/organization"), Authorize(Roles = "Admin")]
+[ApiController, Route(ApiRoutes.Organization), Authorize(Roles = nameof(UserRole.Admin))]
 public sealed class OrganizationController(RequestScope scope, TimeZoneInfo zone, SettingsStore store) : ControllerBase
 {
-    private static readonly string[] Categories = ["Hospital", "Bank", "Government Office", "Service Center",
-        "Customer Support Center", "Educational Institution", "Other"];
 
-    private static readonly string[] DefaultTimeZones =
-    [
-        "Asia/Kolkata", "UTC", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo",
-        "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago",
-        "America/Denver", "America/Los_Angeles", "Australia/Sydney"
-    ];
 
     [HttpGet, AllowAnonymous]
-    public IActionResult PublicInfo() => Ok(new { scope.Organization.Name, scope.Organization.Category,
+    public IActionResult PublicInfo() => Ok(new { scope.Organization.Name, Category = Defaults.Hospital,
         scope.Organization.Description, scope.Organization.Phone, scope.Organization.Email, scope.Organization.Address });
 
-    [HttpGet("settings")]
+    [HttpGet(ApiRoutes.OrganizationSettings)]
     public IActionResult Settings()
     {
         var currentZone = scope.Organization.TimeZoneId ?? zone.Id;
-        var timeZones = DefaultTimeZones.Contains(currentZone)
-            ? DefaultTimeZones
-            : [currentZone, .. DefaultTimeZones];
-        return Ok(new { Settings = Snapshot(), Categories, TimeZones = timeZones });
+        var timeZones = Defaults.DefaultTimeZones.Contains(currentZone)
+            ? Defaults.DefaultTimeZones
+            : [currentZone, .. Defaults.DefaultTimeZones];
+        return Ok(new { Settings = Snapshot(), TimeZones = timeZones });
     }
 
     private OrganizationSettings Snapshot()
     {
         var p = scope.Organization;
-        var workingDays = Enumerable.Range(0, 7).Select(d =>
+        var workingDays = Enumerable.Range(0, CalendarRules.DaysPerWeek).Select(d =>
         {
             var row = p.WorkingDays.SingleOrDefault(w => w.DayOfWeek == (byte)d);
             return new WorkingDayItem((byte)d, row?.IsOpen ?? false, row?.Opens ?? p.Opens, row?.Closes ?? p.Closes);
         }).ToList();
         var holidays = p.Holidays.OrderBy(h => h.Date).Select(h => new HolidayItem(h.Name, h.Date)).ToList();
-        return new(p.Name, p.Category, p.Description, p.Address, p.Phone, p.Email, p.TimeZoneId ?? zone.Id,
+        return new(p.Name, Defaults.Hospital, p.Description, p.Address, p.Phone, p.Email, p.TimeZoneId ?? zone.Id,
             p.AdvanceDays, p.Padding, p.Prefix, p.Appointments, p.Opens, p.Closes, workingDays, holidays, p.Version);
     }
 
-    [HttpPut("settings")]
+    [HttpPut(ApiRoutes.OrganizationSettings)]
     public async Task<OrganizationSettings> Update(OrganizationSettings input, CancellationToken ct)
     {
         var p = scope.Organization;
         var before = Snapshot();
         SettingsStore.CheckVersion(p.Version, input.Version);
-        Require(Categories.Contains(input.Category) && TimeZoneInfo.TryFindSystemTimeZoneById(input.TimeZoneId, out _),
-            "Choose a valid organization type and time zone.", 400);
+        Require(input.Category == Defaults.Hospital && TimeZoneInfo.TryFindSystemTimeZoneById(input.TimeZoneId, out _),
+            Messages.InvalidOrganization, StatusCodes.Status400BadRequest);
         Window.Validate(input.Opens, input.Closes, []);
 
+        Require(input.WorkingDays.All(w => w != null), Messages.InvalidWeek, StatusCodes.Status400BadRequest);
+        Require(input.Holidays.All(h => h != null), Messages.HolidayNameRequired, StatusCodes.Status400BadRequest);
         var daySet = input.WorkingDays.Select(w => w.Day).ToHashSet();
-        Require(daySet.Count == 7 && input.WorkingDays.All(w => w.Day <= 6),
-            "Supply distinct entries for all seven weekdays (Sunday 0 through Saturday 6).", 400);
+        Require(daySet.Count == CalendarRules.DaysPerWeek && input.WorkingDays.All(w => w.Day <= CalendarRules.LastWeekday),
+            Messages.InvalidWeek, StatusCodes.Status400BadRequest);
         Require(input.WorkingDays.Any(w => w.IsOpen),
-            "Select at least one open working day.", 400);
+            Messages.RequiredOpenDay, StatusCodes.Status400BadRequest);
         foreach (var day in input.WorkingDays)
             Window.Validate(day.Opens, day.Closes, []);
 
@@ -75,8 +69,8 @@ public sealed class OrganizationController(RequestScope scope, TimeZoneInfo zone
         foreach (var h in input.Holidays)
         {
             var name = h.Name?.Trim() ?? "";
-            Require(name.Length is >= 1 and <= 100, "Enter a name for every holiday (up to 100 characters).", 400);
-            Require(holidayDates.Add(h.Date), $"Duplicate holiday date: {h.Date:yyyy-MM-dd}.", 400);
+            Require(name.Length is >= 1 and <= Limits.HolidayNameLength, Messages.HolidayNameRequired, StatusCodes.Status400BadRequest);
+            Require(holidayDates.Add(h.Date), string.Format(Messages.DuplicateHoliday, h.Date), StatusCodes.Status400BadRequest);
             normalizedHolidays.Add((name, h.Date));
         }
 
@@ -84,7 +78,7 @@ public sealed class OrganizationController(RequestScope scope, TimeZoneInfo zone
         await store.ProtectOrganizationChange(proposedDays, normalizedHolidays, before.TimeZoneId != input.TimeZoneId, ct);
 
         p.Name = input.Name.Trim();
-        p.Category = input.Category;
+        p.Category = Defaults.Hospital;
         p.Description = input.Description ?? "";
         p.Address = input.Address;
         p.Phone = input.Phone;
@@ -125,7 +119,8 @@ public sealed class OrganizationController(RequestScope scope, TimeZoneInfo zone
             if (!existingDates.Contains(date))
                 p.Holidays.Add(new OrganizationHoliday { Name = name, Date = date });
 
-        await store.Audit("Organization", before, Snapshot(), ct);
+        store.Touch(p);
+        await store.Audit(AuditLabels.Organization, before, Snapshot(), ct);
         return Snapshot();
     }
 }

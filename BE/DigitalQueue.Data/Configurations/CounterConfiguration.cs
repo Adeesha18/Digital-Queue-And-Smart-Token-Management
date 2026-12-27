@@ -8,8 +8,8 @@ public sealed class CounterConfiguration : IEntityTypeConfiguration<Counter>
     public void Configure(EntityTypeBuilder<Counter> b)
     {
         b.HasKey(x => x.CounterId);
-        b.ToTable("Counters");
-        b.Property(x => x.Name).HasMaxLength(100);
+        b.ToTable(DatabaseSchema.Counters);
+        b.Property(x => x.Name).HasMaxLength(Limits.CounterNameLength);
         b.HasOne(x => x.Service).WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
 
     }

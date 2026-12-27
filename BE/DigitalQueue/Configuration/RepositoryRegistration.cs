@@ -7,13 +7,12 @@ namespace DigitalQueue.Configuration;
 
 internal static class RepositoryRegistration
 {
-    public static void AddDigitalQueueRepositories(this IServiceCollection services, IConfiguration configuration)
+    public static void AddDigitalQueueRepositories(this IServiceCollection services, IConfiguration configuration, bool demo)
     {
-        var connection = configuration.GetConnectionString("DigitalQueue");
+        var connection = configuration.GetConnectionString(ConfigKeys.ConnectionName);
         if (string.IsNullOrWhiteSpace(connection))
-            throw new InvalidOperationException("Supply ConnectionStrings:DigitalQueue in appsettings.json.");
+            throw new InvalidOperationException(Messages.ConnectionRequired);
 
-        var demo = configuration.GetValue("SeedDemo", false);
         services.AddDbContext<DigitalQueueDbContext>((provider, options) => options
             .UseSqlServer(connection)
             .UseSeeding((context, _) => StarterDataSeeder.Seed((DigitalQueueDbContext)context, demo))
