@@ -1,0 +1,57 @@
+﻿.admin-tabs {
+  grid-template-columns: repeat(4, 1fr);
+}
+.management {
+  max-width: 840px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.management select {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+.management summary,
+.management legend {
+  font-weight: 600;
+  color: #5137b8;
+}
+.management summary {
+  cursor: pointer;
+  padding: 16px;
+  background: #f3f1fc;
+  border-radius: 12px;
+}
+.management button:not(.link) {
+  min-height: 44px;
+  padding: 0 18px;
+}
+.management .assignments {
+  width: 100%;
+}
+.assignments fieldset {
+  padding: 12px 18px;
+  border: 1px solid #ddd9ee;
+  border-radius: 12px;
+}
+.assignments label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.assignments input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: #6042dd;
+}
+.assignments input:focus-visible {
+  outline: 2px solid #6042dd;
+  outline-offset: 3px;
+}
+@media (max-width: 560px) {
+  .admin-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+}
