@@ -6,14 +6,11 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Configuration.Json;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
-var sources = builder.Configuration.Sources;
-var baseSettingsIndex = sources.ToList().FindIndex(source => source is JsonConfigurationSource { Path: "appsettings.json" });
-if (builder.Environment.IsDevelopment() && baseSettingsIndex >= 0)
-    sources.Insert(baseSettingsIndex + 1, new JsonConfigurationSource { Path = "appsettings.local.json", Optional = true });
+builder.Configuration.Sources.Clear();
+builder.Configuration.AddJsonFile("appsettings.json", optional: false);
 var config = builder.Configuration;
 var app = Program.BuildApplication(builder);
 if (args.Contains("--provision-admin"))
@@ -22,7 +19,7 @@ if (args.Contains("--provision-admin"))
     var admin = config.GetSection("Admin").Get<AdminSettings>() ?? new AdminSettings();
     if (!Validator.TryValidateObject(admin, new ValidationContext(admin), null, true))
     {
-        Console.Error.WriteLine("Supply Admin:Name (up to 150 characters), a valid Admin:Email, and Admin:Password (10-128 characters) through configuration.");
+        Console.Error.WriteLine("Supply Admin:Name (up to 150 characters), a valid Admin:Email, and Admin:Password (10-128 characters) in appsettings.json.");
         Environment.ExitCode = 1;
         return;
     }
@@ -54,7 +51,7 @@ partial class Program
         var config = builder.Configuration;
         var connection = config.GetConnectionString("DigitalQueue");
         if (string.IsNullOrWhiteSpace(connection))
-            throw new InvalidOperationException("Supply ConnectionStrings:DigitalQueue through local settings, user secrets, or ConnectionStrings__DigitalQueue.");
+            throw new InvalidOperationException("Supply ConnectionStrings:DigitalQueue in appsettings.json.");
         builder.Services.AddDigitalQueueJwt(config);
         builder.Services.AddAuthorization(PermissionService.Configure);
         LoginThrottling.Add(builder.Services, config);
