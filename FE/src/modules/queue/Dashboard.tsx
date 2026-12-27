@@ -197,11 +197,14 @@ function QueueWorkspace({
   }, [session, choice, date, queuePage, revision, permissions, customer]);
 
   useEffect(() => {
-    if (customer && !catalogLoading && !catalogError && counterId && !counter) {
+    if (!customer || catalogLoading || catalogError || !counterId) return;
+    if (!counter) {
       setCounterId(0);
+    }
+    if (time && !counter?.slots?.includes(time)) {
       setTime("");
     }
-  }, [customer, catalogLoading, catalogError, counterId, counter]);
+  }, [customer, catalogLoading, catalogError, counterId, counter, time]);
 
   useEffect(() => {
     if (busy || (!customer && !choice)) return;
