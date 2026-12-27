@@ -17,6 +17,46 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check tracked credential settings
+        working-directory: .
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node - <<'JS'
+          const { execFileSync } = require("node:child_process");
+          const { basename } = require("node:path");
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+          const { BASE_SHA: base, HEAD_SHA: head } = process.env;
+          const revisions = new Set([head]);
+          if (base) {
+            for (const revision of git("rev-list", base + ".." + head).split(/\s+/).filter(Boolean)) {
+              revisions.add(revision);
+            }
+          }
+          for (const revision of revisions) {
+            const paths = git("ls-tree", "-rz", "--name-only", revision, "--", "BE/DigitalQueue").split("\0");
+            for (const path of paths.filter(path => /^appsettings.*\.json$/i.test(basename(path)))) {
+              let settings;
+              try {
+                settings = JSON.parse(git("show", revision + ":" + path).replace(/^\uFEFF/, ""));
+              } catch {
+                console.error("::error::Could not read tracked app settings in " + revision.slice(0, 12));
+                process.exitCode = 1;
+                continue;
+              }
+              for (const [section, field] of [["Jwt", "Key"], ["Admin", "Password"]]) {
+                if (settings[section]?.[field]) {
+                  console.error("::error file=" + path + "::" + section + ":" + field +
+                    " is populated in commit " + revision.slice(0, 12));
+                  process.exitCode = 1;
+                }
+              }
+            }
+          }
+          JS
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
