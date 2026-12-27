@@ -14,7 +14,14 @@ DigitalQueue.Common/         Enums (UserRole, TokenStatus)
 
 ## Local setup on Windows
 
-Install the .NET 10 SDK and SQL Server. Open PowerShell at the repository root and run `Set-Location BE`. Run the commands below from that folder.
+Install the .NET 10 SDK, SQL Server and Node.js 24. In the first PowerShell terminal, start at the repository root. Install frontend dependencies before the first migration because the migration script builds both applications and stops if either build fails.
+
+```powershell
+npm.cmd --prefix FE ci
+Set-Location BE
+```
+
+Run the remaining backend commands from this folder.
 
 ### Configure the API
 
@@ -39,7 +46,11 @@ try {
 
 Copy the result into `Jwt:Key` and keep it out of commits. Changing the signing key, issuer, or audience invalidates existing tokens.
 
+Database and JWT settings are read from this file only, for both API startup and EF tooling. Environment variables, user secrets and appsettings.local.json do not override these values. Restart after editing. Keep the real file private; do not stage local credentials. [AppCostant.cs](DigitalQueue.Common/Constant/AppCostant.cs) contains key names and shared non-secret application constants only.
+
 ### Apply database migrations
+
+**Upgrade warning:** The current migration chain starts at `20261227180126_Initial_Migration`. It creates tables, not an incremental upgrade from earlier versions. If an existing database has different migration history, back it up and reconcile its schema and history before updating. Do not drop the database or rerun the initial migration over existing tables.
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = "Development"
@@ -50,14 +61,24 @@ if (!(Test-Path .\.tools\dotnet-ef.exe)) {
 .\.tools\dotnet-ef.exe dbcontext info --no-build --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
-Confirm the server and database shown by `dbcontext info`. To create or update that local database and then check migration status, run the following commands.
+Confirm the server and database shown by `dbcontext info`. For an existing database, check for pending migrations first:
 
 ```powershell
-.\.tools\dotnet-ef.exe database update --no-build --project DigitalQueue.Data --startup-project DigitalQueue
+.\.tools\dotnet-ef.exe migrations list --no-build --project DigitalQueue.Data --startup-project DigitalQueue
+```
+
+To skip demo services, set `$env:SeedDemo = "false"` before the first update.
+
+For a new database or pending migrations, run the update and verify the result.
+
+```powershell
+.\Migrate.ps1 Update
 .\.tools\dotnet-ef.exe migrations list --no-build --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
 A successful migration list should show no entries marked `(Pending)`. If EF reports that it cannot access the database, check that SQL Server is running, the server name matches the instance, and your Windows account has access. `dbcontext info` displays the configured target without testing connectivity.
+
+**SQL Server error 53 or Named Pipes error 40:** `dbcontext info` shows configuration, not proof of connectivity. Check that SQL Server is running and the server name matches the instance hosting your database. Use `localhost` for the default SQL Server instance. SQL Server Express LocalDB is separate: its default instance is `(localdb)\MSSQLLocalDB`, not `LocalDB`.
 
 ### Create the first administrator
 
@@ -83,6 +104,8 @@ When the command prints `Administrator created.`, clear `Admin:Password` in `app
 dotnet run --project DigitalQueue --launch-profile DigitalQueue
 ```
 
+Leave the API running on [localhost:5000](http://localhost:5000) and [start the frontend](../FE/README.md#local-setup) in a second terminal. Create staff accounts from the admin portal.
+
 Open [Swagger UI](http://localhost:5000/swagger/index.html). Use the admin email and password with `POST /api/auth/login`, then paste the returned `accessToken` into **Authorize**.
 
 ### Generate a migration after model changes
@@ -90,14 +113,16 @@ Open [Swagger UI](http://localhost:5000/swagger/index.html). Use the admin email
 Choose a descriptive migration name and review the generated files before applying the migration. The existing migrations are sufficient for a fresh setup. The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks the schema used to generate the next migration.
 
 ```powershell
-.\.tools\dotnet-ef.exe migrations add DescribeYourModelChange --project DigitalQueue.Data --startup-project DigitalQueue
+.\Migrate.ps1 Add -Name DescribeYourModelChange
 ```
+
+Run `.\Migrate.ps1 Check` to build the backend solution and frontend without invoking EF. After reviewing a generated migration, run `.\Migrate.ps1 Update` to rebuild both projects and apply it. Either build failing stops the command before EF runs.
 
 ### Starter services and counters
 
-Development enables SeedDemo. On every `database update` once migrations are up to date, `StarterDataSeeder` idempotently seeds any missing starter data: the **General Hospital** organization (Mon–Sat 09:00–18:00, Sun closed), any missing weekday rows, and (when no services exist yet) General Consultation (15 min), Dental Consultation (30 min), Laboratory Services (10 min), Pharmacy (5 min), Billing and Payments (5 min) and Health Checkup (20 min) with their counters and lunch break. Production defaults to a blank Digital Queue organization without sample services. Set SeedDemo=false to disable examples explicitly.
+Development enables SeedDemo. On every `database update` once migrations are up to date, `StarterDataSeeder` idempotently seeds any missing starter data: the **General Hospital** organization (Mon–Sat 09:00–18:00, Sun closed), any missing weekday rows, and (when no services exist yet) General Consultation (15 min), Dental Consultation (30 min), Laboratory Services (10 min), Pharmacy (5 min), Billing and Payments (5 min) and Health Checkup (20 min) with their counters and lunch break. Fresh installations default to General Hospital. Production does not seed sample services. Set SeedDemo=false to disable examples explicitly.
 
-Existing installations retain their services, accounts, tokens and history. The `OrganizationWorkingDaysAndHolidays` migration creates `OrganizationWorkingDays` and `OrganizationHolidays`, migrates existing holiday dates, backfills any missing service duration from the former organization default, adds `InheritOrganizationHours` (default `false` for existing services), and removes `ServiceProviders.DefaultMinutes` and the legacy `Holidays` JSON column.
+The initial schema includes organization working days, named holidays and per-service duration. The seeder does not convert legacy data or migration histories.
 
 Provision the first administrator separately using the command above. The administrator creates staff and assigns them to counters after signing in. Starter counters have no staff assignments.
 
@@ -112,7 +137,7 @@ Provision the first administrator separately using the command above. The admini
 
 ## Calendar and tracking API
 
-- GET /api/organization exposes public contact details. Admins use GET/PUT /api/organization/settings (returns `settings`, `categories`, and `timeZones`). Settings manage a single organization's profile, time zone, working days with optional day-wise opening/closing hours, named holidays (`{ name, date }`), advance booking window, token padding, prefix, and appointment toggle. Average service duration is configured per service only. Time zone, holiday, and hour changes that conflict with existing services, counters, or active bookings return 409 with conflict details.
+- GET /api/organization exposes public contact details. Admins use GET/PUT /api/organization/settings (returns `settings` and `timeZones`; category is fixed to Hospital). Settings manage a single organization's profile, time zone, working days with optional day-wise opening/closing hours, named holidays (`{ name, date }`), advance booking window, token padding, prefix, and appointment toggle. Average service duration is configured per service only. Time zone, holiday, and hour changes that conflict with existing services, counters, or active bookings return 409 with conflict details.
 - POST/PUT service requests require a unique alphabetic prefix, mandatory `estimatedDurationMinutes`, and `inheritOrganizationHours` (when `false`, supply distinct `openDays` and matching `schedule` entries within organization weekday hours; when `true`, organization days and hours apply automatically while keeping service breaks). PUT also requires the current version. `GET /api/services/performance` returns configured vs. actual average duration (when at least 5 samples exist), active counters, and today's waiting count. `GET /api/services/booking-window` includes upcoming named holidays. `GET /api/services/{id}/providers?date=YYYY-MM-DD` returns availability, holiday/closure reason, working hours, average duration, waiting count, available counters, live estimated wait, next break, and bookable slots.
 - PATCH /api/counters/{id}/availability takes offline, opens, closes, breaks and version. Staff can only toggle their assigned counter; admin hours must stay within service operating hours and additional breaks are combined. Busy counters must finish first.
 - GET /api/tokens/{id}/position returns a full authorized snapshot. SignalR /hubs/queue uses bearer headers over long polling, not query-string credentials. Only affected users receive empty QueueChanged notifications after commit. Clients refetch on reconnect and periodically for clock-driven changes. Use a single API instance.
@@ -136,7 +161,7 @@ On a fresh approved database, verify these with separate authenticated API sessi
 
 ## Provider appointments
 
-Apply all migrations through ServiceCalendars using the local setup above before running the API. An administrator can add counters and assign staff to starter or custom counters.
+Apply the current migration to a fresh database using the local setup above before running the API. An administrator can add counters and assign staff to starter or custom counters.
 
 A provider is a service-specific counter, not the hospital entity. Customers can choose any provider (date-only FIFO) or select a named provider and a facility-local time. GET /api/services/{serviceId}/providers?date=YYYY-MM-DD returns remaining capacity and available times. POST /api/tokens accepts optional providerId and appointmentTime (HH:mm:ss) together. Cancelling releases the slot. The time is a preferred arrival time, not a call-time guarantee: call-next uses token order among shared and matching provider tickets for today.
 

@@ -4,7 +4,7 @@ public sealed class ReportService(IReportRepository reports, RequestScope scope,
 {
     public async Task<DailyReport> Daily(DateOnly date, long? serviceId, long? counterId, CancellationToken ct)
     {
-        Require(date != default, "Date required.", 400);
+        Require(date != default, Messages.DateRequired, StatusCodes.Status400BadRequest);
         if (serviceId != null)
             await scope.CheckAccess(serviceId.Value, counterId, ct);
         else if (counterId != null && scope.Staff != null)

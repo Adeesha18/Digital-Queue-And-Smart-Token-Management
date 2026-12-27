@@ -20,11 +20,11 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
     public async Task<ServiceInfo> Status(long serviceId, StatusRequest request, CancellationToken ct)
     {
         var service = Found(await services.Find(serviceId, ct));
-        Require(request.IsActive == true || !await services.Outstanding(serviceId, scope.Today, ct), "Outstanding bookings prevent deactivation.");
+        Require(request.IsActive == true || !await services.Outstanding(serviceId, scope.Today, ct), Messages.OutstandingBookings);
         var before = Info(service);
         service.IsActive = request.IsActive!.Value;
         await services.Save(service, ct);
-        await store.Audit($"Service:{serviceId}", before, Info(service), ct);
+        await store.Audit(string.Format(AuditLabels.Service, serviceId), before, Info(service), ct);
         return Info(service);
     }
 
@@ -41,16 +41,16 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         var hasTime = calendar.Windows(item, date)
             .Any(w => w.End - Math.Max(w.Start, earliest) >= calendar.Duration(item));
         if (!hasTime)
-            return new(date, 0, false, null, "Not enough working time left today.");
+            return new(date, 0, false, null, Messages.InsufficientTime);
 
         var remaining = Math.Max(0, item.DailyTokenLimit - await services.Used(serviceId, date, ct));
-        return new(date, remaining, true, null, remaining == 0 ? "Daily token limit reached for this date." : null);
+        return new(date, remaining, true, null, remaining == 0 ? Messages.CapacityReached : null);
     }
 
     private ServiceInfo Info(Service s)
     {
         var effectiveDays = s.InheritOrganizationHours
-            ? Enumerable.Range(0, 7).Select(d => (byte)d).Where(d => calendar.OrgDay(d).IsOpen).ToArray()
+            ? Enumerable.Range(0, CalendarRules.DaysPerWeek).Select(d => (byte)d).Where(d => calendar.OrgDay(d).IsOpen).ToArray()
             : s.Schedule.Where(x => x.IsOpen).Select(x => x.DayOfWeek).Order().ToArray();
         var schedule = effectiveDays.Select(day =>
         {
@@ -72,9 +72,9 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         Hours[] normalized;
         if (request.InheritOrganizationHours)
         {
-            var orgOpenDays = Enumerable.Range(0, 7).Select(d => (byte)d)
+            var orgOpenDays = Enumerable.Range(0, CalendarRules.DaysPerWeek).Select(d => (byte)d)
                 .Where(d => calendar.OrgDay(d).IsOpen).ToArray();
-            Require(orgOpenDays.Length > 0, "Configure organization working days before creating a service.", 400);
+            Require(orgOpenDays.Length > 0, Messages.ConfigureWorkingDays, StatusCodes.Status400BadRequest);
             var breaksByDay = (request.Schedule ?? []).Where(x => x != null)
                 .GroupBy(x => x.Day).ToDictionary(g => g.Key, g => g.First().Breaks);
             days = orgOpenDays.Select(d => (int)d).ToHashSet();
@@ -88,11 +88,11 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         else
         {
             days = request.OpenDays.ToHashSet();
-            Require(days.Count > 0, "Select at least one working day.", 400);
-            Require(days.All(d => d is >= 0 and <= 6) && days.Count == request.OpenDays.Length,
-                "Use distinct weekdays (Sunday 0 through Saturday 6).", 400);
+            Require(days.Count > 0, Messages.RequiredWorkingDay, StatusCodes.Status400BadRequest);
+            Require(days.All(d => d is >= 0 and <= CalendarRules.LastWeekday) && days.Count == request.OpenDays.Length,
+                Messages.InvalidWeekdays, StatusCodes.Status400BadRequest);
             Require(request.Schedule.All(x => x != null) && days.Count == request.Schedule.Length &&
-                days.SetEquals(request.Schedule.Select(x => x.Day)), "Supply hours for every open day.", 400);
+                days.SetEquals(request.Schedule.Select(x => x.Day)), Messages.MissingHours, StatusCodes.Status400BadRequest);
             normalized = request.Schedule;
         }
 
@@ -100,12 +100,12 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         {
             var orgDay = calendar.OrgDay((byte)hours.Day);
             Require(orgDay.IsOpen,
-                $"Service cannot be open on {(DayOfWeek)hours.Day} because the organization is closed.", 400);
+                string.Format(Messages.ClosedOrganizationDay, (DayOfWeek)hours.Day), StatusCodes.Status400BadRequest);
             Require(hours.Opens >= orgDay.Opens && hours.Closes <= orgDay.Closes,
-                $"Service hours on {(DayOfWeek)hours.Day} must be within organization hours ({orgDay.Opens:HH\\:mm}–{orgDay.Closes:HH\\:mm}).", 400);
+                string.Format(Messages.ServiceOutsideOrganization, (DayOfWeek)hours.Day, orgDay.Opens, orgDay.Closes), StatusCodes.Status400BadRequest);
             Window.Validate(hours.Opens, hours.Closes, hours.Breaks);
             Require(Window.Split(hours.Opens, hours.Closes, hours.Breaks).Any(w => w.Length >= request.EstimatedDurationMinutes),
-                $"Each open day needs room for one full {request.EstimatedDurationMinutes}-minute service.", 400);
+                string.Format(Messages.DurationConflict, request.EstimatedDurationMinutes), StatusCodes.Status400BadRequest);
         }
 
         var before = Info(item);
@@ -115,7 +115,7 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
             store.Touch(item);
             var demand = await services.Demand(item.ServiceId, scope.Today, ct);
             Require(demand.All(p => p.Value <= request.DailyTokenLimit && days.Contains((int)p.Key.DayOfWeek)),
-                "Schedule or limit conflicts with issued tokens.");
+                Messages.ScheduleConflict);
         }
         item.ServiceProviderId ??= scope.Organization.ServiceProviderId;
         item.Prefix = request.Prefix.ToUpperInvariant();
@@ -127,7 +127,7 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         item.Appointments = request.Appointments;
         item.Name = request.Name.Trim();
         item.DailyTokenLimit = request.DailyTokenLimit;
-        for (byte day = 0; day < 7; day++)
+        for (byte day = 0; day < CalendarRules.DaysPerWeek; day++)
         {
             var row = item.Schedule.SingleOrDefault(s => s.DayOfWeek == day);
             if (row == null)
@@ -148,7 +148,7 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         }
         if (item.ServiceId != 0) await store.ProtectAppointments(item, ct);
         await services.Save(item, ct);
-        await store.Audit($"Service:{item.ServiceId}", before, Info(item), ct);
+        await store.Audit(string.Format(AuditLabels.Service, item.ServiceId), before, Info(item), ct);
         return Info(item);
     }
 }

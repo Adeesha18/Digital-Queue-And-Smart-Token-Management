@@ -5,17 +5,15 @@ namespace DigitalQueue.Configuration;
 
 public sealed class LoginThrottling(int windowSeconds) : IDisposable
 {
-    public const string Policy = "login";
-    public const string RejectionTitle = "Too many login attempts. Try again later.";
     private readonly PartitionedRateLimiter<(string Address, string Email)> accounts =
         PartitionedRateLimiter.Create<(string Address, string Email), int>(key =>
-            Window(HashCode.Combine(key.Address, key.Email), 5, windowSeconds));
+            Window(HashCode.Combine(key.Address, key.Email), SecurityLimits.AccountAttempts, windowSeconds));
 
     internal static void Add(IServiceCollection services, IConfiguration configuration)
     {
-        var seconds = configuration.GetValue("LoginRateLimit:WindowSeconds", 60);
-        if (seconds is < 1 or > 3600)
-            throw new InvalidOperationException("LoginRateLimit:WindowSeconds must be between 1 and 3600.");
+        var seconds = configuration.GetValue(ConfigKeys.LoginWindow, SecurityLimits.WindowSeconds);
+        if (seconds is < 1 or > SecurityLimits.MaxWindowSeconds)
+            throw new InvalidOperationException(Messages.LoginWindowInvalid);
 
         services.AddSingleton(_ => new LoginThrottling(seconds));
         services.AddRateLimiter(options =>
@@ -24,9 +22,9 @@ public sealed class LoginThrottling(int windowSeconds) : IDisposable
             options.OnRejected = (context, _) =>
             {
                 SetRetryAfter(context.HttpContext, context.Lease);
-                return new(Results.Problem(statusCode: 429, title: RejectionTitle).ExecuteAsync(context.HttpContext));
+                return new(Results.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: Messages.LoginThrottled).ExecuteAsync(context.HttpContext));
             };
-            options.AddPolicy(Policy, context => Window(Address(context).GetHashCode(), 30, seconds));
+            options.AddPolicy(Policies.Login, context => Window(Address(context).GetHashCode(), SecurityLimits.IpAttempts, seconds));
         });
     }
 
@@ -45,7 +43,7 @@ public sealed class LoginThrottling(int windowSeconds) : IDisposable
 
     // Bound limiter state even when clients submit many distinct addresses or emails.
     private static RateLimitPartition<int> Window(int hash, int permits, int seconds) =>
-        RateLimitPartition.GetFixedWindowLimiter(hash & 4095, _ => new()
+        RateLimitPartition.GetFixedWindowLimiter(hash & SecurityLimits.PartitionMask, _ => new()
         {
             Window = TimeSpan.FromSeconds(seconds),
             PermitLimit = permits,

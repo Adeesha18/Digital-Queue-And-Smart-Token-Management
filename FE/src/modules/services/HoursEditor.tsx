@@ -1,3 +1,10 @@
+import {
+  clock,
+  limits,
+  connectionState,
+  methods,
+} from "../../config/constants";
+import { routes } from "../../config/apiurl";
 import { useState } from "react";
 import {
   request,
@@ -34,7 +41,7 @@ export function HoursEditor({
               type="time"
               required={!optional && !hoursDisabled}
               disabled={hoursDisabled}
-              value={value[key] ? value[key]!.slice(0, 5) : ""}
+              value={value[key] ? value[key]!.slice(0, clock.timeLength) : ""}
               onChange={(e) => change({ [key]: e.target.value })}
             />
           </label>
@@ -50,9 +57,11 @@ export function HoursEditor({
                   <input
                     type={key === "name" ? "text" : "time"}
                     required
-                    maxLength={80}
+                    maxLength={limits.breakName}
                     value={
-                      key === "name" ? pause[key] : pause[key].slice(0, 5)
+                      key === "name"
+                        ? pause[key]
+                        : pause[key].slice(0, clock.timeLength)
                     }
                     onChange={(e) =>
                       change({
@@ -93,10 +102,10 @@ export function HoursEditor({
 export function saveHours(session: Session, c: Counter) {
   const { offline, opens, closes, breaks, version } = c;
   return request<Counter>(
-    "counters/" + c.counterId + "/availability",
+    routes.counterAvailability(c.counterId),
     session,
     { offline, opens: opens || null, closes: closes || null, breaks, version },
-    "PATCH",
+    methods.patch,
   );
 }
 
@@ -115,7 +124,7 @@ export function CounterEditor({
   return (
     <details className="configuration">
       <summary>
-        {counter.offline ? "Offline" : "Online"} · Counter hours
+        {counter.offline ? connectionState.offline : "Online"} · Counter hours
       </summary>
       <fieldset disabled={busy}>
         <label>

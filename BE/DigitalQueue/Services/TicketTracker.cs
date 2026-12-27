@@ -32,11 +32,11 @@ public sealed class TicketTracker(IServiceRepository services, ICounterRepositor
                 start = Window.Clock(minute.Value);
                 wait = minute.Value - Window.Minute(scope.Now);
                 if (!desks.Any(d => d.IsActive && Eligible(d.CounterId) && calendar.OpenNow(service, d)))
-                    notice = "Service paused or not yet open. Estimate includes scheduled breaks.";
+                    notice = Messages.ServicePaused;
             }
-            else notice = holiday != null ? $"Closed for {holiday.Name} holiday."
-                : !lanes.Any(l => Eligible(l.Id)) ? "No counter online. Estimate unavailable."
-                : "Not enough working time left today. Please check with staff.";
+            else notice = holiday != null ? string.Format(Messages.HolidayClosure, holiday.Name)
+                : !lanes.Any(l => Eligible(l.Id)) ? Messages.NoCounterOnline
+                : Messages.InsufficientTimeToday;
         }
         var counter = desks.Find(c => c.CounterId == token.CounterId);
         if (counter == null && token.CounterId is long id) counter = await counters.Find(id, ct);

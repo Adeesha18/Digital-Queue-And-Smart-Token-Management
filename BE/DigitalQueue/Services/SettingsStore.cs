@@ -7,7 +7,7 @@ namespace DigitalQueue.Services;
 public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, ServiceCalendar calendar)
 {
     public static void CheckVersion(byte[] current, byte[]? expected) =>
-        Require(expected != null && current.SequenceEqual(expected), "Settings changed. Reload before saving.");
+        Require(expected != null && current.SequenceEqual(expected), Messages.SettingsChanged);
 
     public async Task Audit(string resource, object before, object after, CancellationToken ct)
     {
@@ -33,7 +33,7 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
             foreach (var group in bookings.Where(t => t.ProviderId == desk.CounterId).GroupBy(t => t.BookingDate))
             {
                 var slots = calendar.Slots(service, group.Key, desk, existing: true).ToHashSet();
-                Require(group.All(t => slots.Contains(t.AppointmentTime!.Value)), "Hours conflict with an existing appointment.");
+                Require(group.All(t => slots.Contains(t.AppointmentTime!.Value)), Messages.AppointmentConflict);
             }
         }
     }
@@ -41,10 +41,10 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
     public async Task CheckPrefix(Service service, CancellationToken ct)
     {
         var org = scope.Organization.Prefix;
-        var prefix = (org.Length == 0 ? "" : org + "-") + service.Prefix;
+        var prefix = (org.Length == 0 ? "" : org + Patterns.PrefixSeparator) + service.Prefix;
         Require(!await db.Tokens.AnyAsync(t => t.ServiceId != service.ServiceId && t.BookingDate >= scope.Today &&
-            t.DisplayToken != null && EF.Functions.Like(t.DisplayToken, prefix + "[0-9]%"), ct),
-            "Another service has already issued tickets with this prefix.");
+            t.DisplayToken != null && EF.Functions.Like(t.DisplayToken, prefix + Patterns.IssuedNumberSuffix), ct),
+            Messages.PrefixInUse);
     }
 
     public async Task ProtectOrganizationChange(
@@ -59,7 +59,7 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
             .ToListAsync(ct);
 
         Require(!zoneChange || activeTokens.Count == 0,
-            "Time zone cannot be changed while active tickets exist.");
+            Messages.ZoneConflict);
 
         var holidayByDate = newHolidays.ToDictionary(h => h.Date, h => h.Name);
         var holidayConflicts = activeTokens
@@ -69,9 +69,9 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
             .ToList();
         if (holidayConflicts.Count > 0)
         {
-            var details = string.Join("; ", holidayConflicts.Take(3)
-                .Select(g => $"{holidayByDate[g.Key]} ({g.Key:yyyy-MM-dd}): {g.Count()} active booking(s)"));
-            Require(false, $"Holiday conflicts with existing bookings — {details}. Existing appointments were not changed.");
+            var details = string.Join(Patterns.ConflictSeparator, holidayConflicts.Take(Limits.ConflictExamples)
+                .Select(g => string.Format(Messages.HolidayBookingCount, holidayByDate[g.Key], g.Key, g.Count())));
+            Require(false, string.Format(Messages.HolidayConflict, details));
         }
 
         var dayMap = newWorkingDays.ToDictionary(w => w.DayOfWeek);
@@ -82,8 +82,8 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
             .ToList();
         if (closedDayConflicts.Count > 0)
         {
-            var details = string.Join("; ", closedDayConflicts.Select(g => $"{g.Key}: {g.Count()} active booking(s)"));
-            Require(false, $"Closing weekday(s) conflicts with existing bookings — {details}.");
+            var details = string.Join(Patterns.ConflictSeparator, closedDayConflicts.Select(g => string.Format(Messages.WeekdayBookingCount, g.Key, g.Count())));
+            Require(false, string.Format(Messages.WeekdayConflict, details));
         }
 
         var services = await db.Services.Include(s => s.Schedule).ToListAsync(ct);
@@ -97,9 +97,9 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
                 {
                     var breaks = service.Schedule.SingleOrDefault(s => s.DayOfWeek == d.DayOfWeek)?.Breaks ?? [];
                     Require(breaks.All(b => b.Start >= d.Opens && b.End <= d.Closes),
-                        $"Cannot change {(DayOfWeek)d.DayOfWeek} hours ({d.Opens:HH\\:mm}–{d.Closes:HH\\:mm}): {service.Name} has a break outside this window.");
+                        string.Format(Messages.BreakOutsideHours, (DayOfWeek)d.DayOfWeek, d.Opens, d.Closes, service.Name));
                     Require(Window.Split(d.Opens, d.Closes, breaks).Any(w => w.Length >= service.EstimatedDurationMinutes),
-                        $"Cannot change {(DayOfWeek)d.DayOfWeek} hours: {service.Name} needs room for at least one {service.EstimatedDurationMinutes}-minute service.");
+                        string.Format(Messages.InsufficientServiceHours, (DayOfWeek)d.DayOfWeek, service.Name, service.EstimatedDurationMinutes));
                 }
             }
             else
@@ -108,9 +108,9 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
                 {
                     var orgDay = dayMap[row.DayOfWeek];
                     Require(orgDay.IsOpen,
-                        $"Cannot close {(DayOfWeek)row.DayOfWeek}: service '{service.Name}' is scheduled open on that day.");
+                        string.Format(Messages.CannotCloseDay, (DayOfWeek)row.DayOfWeek, service.Name));
                     Require(row.Opens >= orgDay.Opens && row.Closes <= orgDay.Closes,
-                        $"Cannot set {(DayOfWeek)row.DayOfWeek} hours to {orgDay.Opens:HH\\:mm}–{orgDay.Closes:HH\\:mm}: service '{service.Name}' operates {row.Opens:HH\\:mm}–{row.Closes:HH\\:mm}.");
+                        string.Format(Messages.ServiceHoursConflict, (DayOfWeek)row.DayOfWeek, orgDay.Opens, orgDay.Closes, service.Name, row.Opens, row.Closes));
                 }
             }
 
@@ -128,10 +128,10 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
                         if (desk.Opens is TimeOnly co && desk.Closes is TimeOnly cc)
                         {
                             Require(co >= effOpens && cc <= effCloses,
-                                $"Cannot shrink {(DayOfWeek)d.DayOfWeek} hours: counter '{desk.Name}' ({service.Name}) operates {co:HH\\:mm}–{cc:HH\\:mm}.");
+                                string.Format(Messages.CounterHoursConflict, (DayOfWeek)d.DayOfWeek, desk.Name, service.Name, co, cc));
                         }
                         Require(ServiceCalendar.Intervals(effOpens, effCloses, effBreaks, desk).Any(w => w.Length >= service.EstimatedDurationMinutes),
-                            $"Cannot shrink {(DayOfWeek)d.DayOfWeek} hours: counter '{desk.Name}' ({service.Name}) would have no room for a full service.");
+                            string.Format(Messages.CounterCapacityConflict, (DayOfWeek)d.DayOfWeek, desk.Name, service.Name));
                     }
                 }
             }
@@ -147,11 +147,15 @@ public sealed class SettingsStore(DigitalQueueDbContext db, RequestScope scope, 
                 var desk = counters.SingleOrDefault(c => c.CounterId == booking.ProviderId);
                 var windows = ServiceCalendar.Intervals(effOpens, effCloses, effBreaks, desk);
                 int start = Window.Minute(booking.AppointmentTime!.Value);
-                Require(windows.Any(w => w.Start <= start && start + service.EstimatedDurationMinutes <= w.End),
-                    $"Cannot change {(DayOfWeek)d.DayOfWeek} hours: {service.Name} has an appointment on {booking.BookingDate:yyyy-MM-dd} at {booking.AppointmentTime:HH\\:mm}.");
+                Require(windows.Any(w => w.ContainsSlot(start, service.EstimatedDurationMinutes)),
+                    string.Format(Messages.AppointmentHoursConflict, (DayOfWeek)d.DayOfWeek, service.Name, booking.BookingDate, booking.AppointmentTime));
             }
         }
     }
+
+    // Child-only calendar edits must also advance the organization's row version.
+    public void Touch(DigitalQueue.Data.Entities.ServiceProvider organization) =>
+        db.Entry(organization).Property(p => p.Name).IsModified = true;
 
     public void Touch(Service service) => db.Entry(service).Property(s => s.Name).IsModified = true;
     public void Touch(Counter desk) => db.Entry(desk).Property(c => c.Name).IsModified = true;

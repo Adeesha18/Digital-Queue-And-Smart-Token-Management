@@ -39,5 +39,5 @@ public sealed class RequestScope(IHttpContextAccessor accessor, TimeZoneInfo zon
         if (due.Count > 0)
             await queue.Save(ct);
     }
-    public void ValidateDate(DateOnly date) => Require(date >= Today && date <= LastDate, "Date outside the booking window.", 400);
+    public void ValidateDate(DateOnly date) => Require(date >= Today && date <= LastDate, Messages.OutsideBookingWindow, StatusCodes.Status400BadRequest);
 }

@@ -7,8 +7,8 @@ public sealed class ReportRepository(DigitalQueueDbContext db) : IReportReposito
         return db.Tokens
             .Where(x => x.ServiceId == service && x.Status == TokenStatus.Completed && x.CompletedAtUtc > x.StartedAtUtc)
             .OrderByDescending(x => x.CompletedAtUtc)
-            .Take(20)
-            .Select(x => EF.Functions.DateDiffSecond(x.StartedAtUtc!.Value, x.CompletedAtUtc!.Value) / 60.0)
+            .Take(CalendarRules.HistorySize)
+            .Select(x => EF.Functions.DateDiffSecond(x.StartedAtUtc!.Value, x.CompletedAtUtc!.Value) / (double)CalendarRules.SecondsPerMinute)
             .ToListAsync(ct);
     }
 
@@ -24,7 +24,7 @@ public sealed class ReportRepository(DigitalQueueDbContext db) : IReportReposito
     {
         return Scope(date, service, counter, staff)
             .Where(x => x.Status == TokenStatus.Completed && x.CompletedAtUtc >= x.StartedAtUtc)
-            .AverageAsync(x => EF.Functions.DateDiffSecond(x.StartedAtUtc, x.CompletedAtUtc) / 60.0, ct);
+            .AverageAsync(x => EF.Functions.DateDiffSecond(x.StartedAtUtc, x.CompletedAtUtc) / (double)CalendarRules.SecondsPerMinute, ct);
     }
 
     public Task<double?> WaitMinutes(DateOnly date, long? service, long? counter, long? staff, CancellationToken ct)
@@ -32,7 +32,7 @@ public sealed class ReportRepository(DigitalQueueDbContext db) : IReportReposito
         return Scope(date, service, counter, staff)
             .SelectMany(x => x.History)
             .Where(h => h.NewStatus == TokenStatus.Waiting && h.Token.CalledAtUtc >= h.ChangedAtUtc)
-            .AverageAsync(h => EF.Functions.DateDiffSecond(h.ChangedAtUtc, h.Token.CalledAtUtc) / 60.0, ct);
+            .AverageAsync(h => EF.Functions.DateDiffSecond(h.ChangedAtUtc, h.Token.CalledAtUtc) / (double)CalendarRules.SecondsPerMinute, ct);
     }
 
     private IQueryable<Token> Scope(DateOnly date, long? service, long? counter, long? staff)

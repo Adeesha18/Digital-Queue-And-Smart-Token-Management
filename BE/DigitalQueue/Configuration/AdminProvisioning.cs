@@ -9,10 +9,10 @@ internal static class AdminProvisioning
     public static async Task<int> ProvisionAsync(WebApplication app)
     {
         using var scope = app.Services.CreateScope();
-        var admin = app.Configuration.GetSection("Admin").Get<AdminSettings>() ?? new AdminSettings();
+        var admin = app.Configuration.GetSection(ConfigKeys.AdminSection).Get<AdminSettings>() ?? new AdminSettings();
         if (!Validator.TryValidateObject(admin, new ValidationContext(admin), null, true))
         {
-            Console.Error.WriteLine("Supply Admin:Name (up to 150 characters), a valid Admin:Email, and Admin:Password (10-128 characters) in appsettings.json.");
+            Console.Error.WriteLine(Messages.AdminConfiguration);
             return 1;
         }
         var request = new RegisterRequest(admin.Name, admin.Email, admin.Password);
@@ -22,7 +22,7 @@ internal static class AdminProvisioning
             await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             await scope.ServiceProvider.GetRequiredService<IAuthService>().Create(request, UserRole.Admin, default);
             await tx.CommitAsync();
-            Console.WriteLine("Administrator created.");
+            Console.WriteLine(Messages.AdminCreated);
             return 0;
         }
         catch (RequestFailure failure)
@@ -32,7 +32,7 @@ internal static class AdminProvisioning
         }
         catch (Exception ex) when (ex.GetBaseException() is SqlException)
         {
-            Console.Error.WriteLine("Provisioning failed. Check SQL Server access, migrations and account uniqueness.");
+            Console.Error.WriteLine(Messages.ProvisioningFailed);
             return 1;
         }
     }

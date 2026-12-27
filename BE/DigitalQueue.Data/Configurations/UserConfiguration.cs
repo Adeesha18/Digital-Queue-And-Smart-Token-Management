@@ -8,14 +8,14 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
     public void Configure(EntityTypeBuilder<User> b)
     {
         b.HasKey(x => x.UserId);
-        b.ToTable("Users", t =>
+        b.ToTable(DatabaseSchema.Users, t =>
         {
-            t.HasCheckConstraint("CK_User_Role", "Role IN ('Customer','Staff','Admin')");
+            t.HasCheckConstraint(DatabaseSchema.UserRoleConstraint, DatabaseSchema.UserRoleRule);
         });
-        b.Property(x => x.Name).HasMaxLength(150);
-        b.Property(x => x.Email).HasMaxLength(254);
-        b.Property(x => x.PasswordHash).HasMaxLength(512);
-        b.Property(x => x.Role).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        b.Property(x => x.Name).HasMaxLength(Limits.NameLength);
+        b.Property(x => x.Email).HasMaxLength(Limits.EmailLength);
+        b.Property(x => x.PasswordHash).HasMaxLength(Limits.PasswordHashLength);
+        b.Property(x => x.Role).HasConversion<string>().HasMaxLength(Limits.EnumLength).IsUnicode(false);
         b.HasIndex(x => x.Email).IsUnique();
         b.HasOne<ServiceProvider>().WithMany().HasForeignKey(x => x.ServiceProviderId).OnDelete(DeleteBehavior.Restrict);
     }

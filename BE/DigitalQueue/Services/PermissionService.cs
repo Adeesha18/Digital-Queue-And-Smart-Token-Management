@@ -5,29 +5,20 @@ namespace DigitalQueue.Services;
 
 public static class PermissionService
 {
-    public const string ManageServices = nameof(ManageServices);
-    public const string ManageCounters = nameof(ManageCounters);
-    public const string ManageStaff = nameof(ManageStaff);
-    public const string ReadReports = nameof(ReadReports);
-    public const string ReadQueue = nameof(ReadQueue);
-    public const string MoveTickets = nameof(MoveTickets);
-    public const string BookTokens = nameof(BookTokens);
-    public const string CancelTokens = nameof(CancelTokens);
-
     public static void Configure(AuthorizationOptions options)
     {
         void Add(string name, Func<AccessPermissions, bool> allowed) =>
             options.AddPolicy(name, policy => policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => allowed(For(context.User))));
 
-        Add(ManageServices, p => p.Services.CanUpdate);
-        Add(ManageCounters, p => p.Counters.CanUpdate);
-        Add(ManageStaff, p => p.Staff.CanUpdate);
-        Add(ReadReports, p => p.Reports.CanRead);
-        Add(ReadQueue, p => p.Queue.CanRead);
-        Add(MoveTickets, p => p.Queue.CanUpdate);
-        Add(BookTokens, p => p.Bookings.CanWrite);
-        Add(CancelTokens, p => p.Bookings.CanDelete);
+        Add(Policies.ManageServices, p => p.Services.CanUpdate);
+        Add(Policies.ManageCounters, p => p.Counters.CanUpdate);
+        Add(Policies.ManageStaff, p => p.Staff.CanUpdate);
+        Add(Policies.ReadReports, p => p.Reports.CanRead);
+        Add(Policies.ReadQueue, p => p.Queue.CanRead);
+        Add(Policies.MoveTickets, p => p.Queue.CanUpdate);
+        Add(Policies.BookTokens, p => p.Bookings.CanWrite);
+        Add(Policies.CancelTokens, p => p.Bookings.CanDelete);
     }
 
     // Capabilities never replace the live resource checks in RequestScope.

@@ -1,3 +1,12 @@
+import {
+  roles,
+  signInOptions,
+  defaults,
+  limits,
+  organizationSavedEvent,
+  messages,
+} from "./config/constants";
+import { routes } from "./config/apiurl";
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -16,20 +25,20 @@ import "./style.css";
 
 function App() {
   const [session, setSession] = useState<Session>();
-  const [organization, setOrganization] = useState("Digital Queue");
+  const [organization, setOrganization] = useState<string>(defaults.appName);
   useEffect(() => {
     let active = true;
     const load = () =>
-      request<{ name: string }>("organization")
+      request<{ name: string }>(routes.organization)
         .then((o) => {
           if (active) setOrganization(o.name);
         })
         .catch(() => {});
     load();
-    window.addEventListener("organization-saved", load);
+    window.addEventListener(organizationSavedEvent, load);
     return () => {
       active = false;
-      window.removeEventListener("organization-saved", load);
+      window.removeEventListener(organizationSavedEvent, load);
     };
   }, []);
   const [provider, setProvider] = useState(false);
@@ -48,19 +57,19 @@ function App() {
     setError("");
     try {
       if (signup) {
-        await request("auth/register", undefined, {
+        await request(routes.register, undefined, {
           ...credentials,
           name: fields.get("name"),
         });
         setSignup(false);
       }
       const account = await request<Session>(
-        "auth/login",
+        routes.login,
         undefined,
         credentials,
       );
-      if (provider && account.role === "Customer")
-        throw new Error("Use customer sign in for this account.");
+      if (provider && account.role === roles.customer)
+        throw new Error(messages.customerSignIn);
       setSession(account);
       show(false);
     } catch (e) {
@@ -119,7 +128,7 @@ function App() {
       <section>
         <form onSubmit={submit}>
           <nav className="portal" aria-label="Sign in portal">
-            {["Customer", "Staff / Admin"].map((name, i) => (
+            {signInOptions.map((name, i) => (
               <button
                 key={name}
                 type="button"
@@ -156,7 +165,7 @@ function App() {
                 <input
                   name="name"
                   required
-                  maxLength={150}
+                  maxLength={limits.name}
                   placeholder="Your full name"
                 />
               </div>
@@ -184,10 +193,12 @@ function App() {
                 required
                 type={visible ? "text" : "password"}
                 autoComplete={signup ? "new-password" : "current-password"}
-                minLength={signup ? 10 : 1}
-                maxLength={128}
+                minLength={signup ? limits.passwordMin : 1}
+                maxLength={limits.passwordMax}
                 placeholder={
-                  signup ? "At least 10 characters" : "Enter your password"
+                  signup
+                    ? `At least ${limits.passwordMin} characters`
+                    : "Enter your password"
                 }
               />
               <button

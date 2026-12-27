@@ -23,19 +23,19 @@ public sealed class RequestTransaction(DigitalQueueDbContext db, IUserRepository
         if (http.User.Identity?.IsAuthenticated == true)
         {
             var user = await users.Find(scope.Id, ct);
-            Require(user is { IsActive: true } && http.User.IsInRole(user.Role.ToString()), "Account unavailable.", 401);
+            Require(user is { IsActive: true } && http.User.IsInRole(user.Role.ToString()), Messages.AccountUnavailable, StatusCodes.Status401Unauthorized);
         }
         var org = await db.ServiceProviders
             .OrderBy(p => p.ServiceProviderId)
             .FirstOrDefaultAsync(ct)
-            ?? throw new RequestFailure(503, "Organization settings are not initialized. Apply migrations and seed starter data.");
+            ?? throw new RequestFailure(StatusCodes.Status503ServiceUnavailable, Messages.OrganizationMissing);
         await db.Entry(org).Collection(p => p.WorkingDays).LoadAsync(ct);
         await db.Entry(org).Collection(p => p.Holidays).LoadAsync(ct);
         scope.Initialize(org);
         db.SavingChanges += notifications.Capture;
         var result = await next();
         if (result.Exception != null || result.Canceled ||
-            result.Result is Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult { StatusCode: >= 400 }) return;
+            result.Result is Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult { StatusCode: >= StatusCodes.Status400BadRequest }) return;
         await transaction.CommitAsync(ct);
         await notifications.Publish(db, scope.Today);
     }

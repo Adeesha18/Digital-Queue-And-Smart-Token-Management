@@ -6,13 +6,13 @@ namespace DigitalQueue.Controllers;
 [ApiController, Authorize]
 public sealed class AuthController(IAuthService service, LoginThrottling throttling) : ControllerBase
 {
-    [HttpPost("api/auth/register")]
+    [HttpPost(ApiRoutes.Register)]
     [AllowAnonymous]
     public Task<Account> Register(RegisterRequest request, CancellationToken ct) => service.Register(request, ct);
 
-    [HttpPost("api/auth/login")]
+    [HttpPost(ApiRoutes.Login)]
     [AllowAnonymous]
-    [EnableRateLimiting(LoginThrottling.Policy)]
+    [EnableRateLimiting(Policies.Login)]
     [SkipRequestTransaction]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken ct)
     {
@@ -20,7 +20,7 @@ public sealed class AuthController(IAuthService service, LoginThrottling throttl
         if (!lease.IsAcquired)
         {
             LoginThrottling.SetRetryAfter(HttpContext, lease);
-            return Problem(statusCode: 429, title: LoginThrottling.RejectionTitle);
+            return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: Messages.LoginThrottled);
         }
 
         return await service.Login(request, ct);

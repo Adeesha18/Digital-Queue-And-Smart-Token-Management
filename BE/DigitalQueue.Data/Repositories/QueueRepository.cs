@@ -31,8 +31,8 @@ public sealed class QueueRepository(DigitalQueueDbContext db) : IQueueRepository
             .Where(x => x.ServiceId == service && x.BookingDate == date)
             .Where(x => staff == null || x.ProviderId == null || db.StaffCounterAssignments.Any(a => a.CounterId == x.ProviderId && a.StaffUserId == staff && a.IsActive && a.Counter.IsActive))
             .OrderBy(x => x.TokenNumber)
-            .Skip((page - 1) * 50)
-            .Take(50)
+            .Skip((page - 1) * Limits.PageSize)
+            .Take(Limits.PageSize)
             .ToListAsync(ct);
     }
 

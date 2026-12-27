@@ -8,14 +8,14 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
     {
         var failure = exception as RequestFailure;
-        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException || exception.GetBaseException() is SqlException { Number: 2601 or 2627 or 1205 })
-            failure = new(409, "Duplicate or concurrent update. Refresh and try again.");
+        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException || exception.GetBaseException() is SqlException { Number: DatabaseErrors.DuplicateIndex or DatabaseErrors.DuplicateKey or DatabaseErrors.Deadlock })
+            failure = new(StatusCodes.Status409Conflict, Messages.ConcurrentUpdate);
         if (failure is null)
-            logger.LogError("Request {Trace} failed: {ErrorType}", context.TraceIdentifier, exception.GetBaseException().GetType().Name);
+            logger.LogError(Messages.RequestLog, context.TraceIdentifier, exception.GetBaseException().GetType().Name);
 
-        await Results.Problem(statusCode: failure?.Status ?? 500,
-            title: failure?.Message ?? "Unexpected server error.",
-            extensions: new Dictionary<string, object?> { ["traceId"] = context.TraceIdentifier }).ExecuteAsync(context);
+        await Results.Problem(statusCode: failure?.Status ?? StatusCodes.Status500InternalServerError,
+            title: failure?.Message ?? Messages.UnexpectedError,
+            extensions: new Dictionary<string, object?> { [ApiMetadata.TraceId] = context.TraceIdentifier }).ExecuteAsync(context);
         return true;
     }
 }

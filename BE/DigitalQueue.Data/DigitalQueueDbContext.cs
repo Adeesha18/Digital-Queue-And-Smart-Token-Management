@@ -22,7 +22,7 @@ public sealed class DigitalQueueDbContext(DbContextOptions<DigitalQueueDbContext
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DigitalQueueDbContext).Assembly);
         modelBuilder.Entity<Service>().HasIndex(s => s.Prefix).IsUnique();
-        modelBuilder.Entity<Service>().Property(s => s.Prefix).HasMaxLength(12);
+        modelBuilder.Entity<Service>().Property(s => s.Prefix).HasMaxLength(Limits.PrefixLength);
         modelBuilder.Entity<ServiceSchedule>().OwnsMany(s => s.Breaks, b => b.ToJson());
         modelBuilder.Entity<Counter>().OwnsMany(c => c.Breaks, b => b.ToJson());
     }

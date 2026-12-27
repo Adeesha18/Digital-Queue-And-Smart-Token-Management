@@ -21,8 +21,8 @@ public sealed class TokenRepository(DigitalQueueDbContext db) : ITokenRepository
         return db.Tokens.Include(x => x.Provider)
             .Where(x => x.UserId == user)
             .OrderByDescending(x => x.TokenId)
-            .Skip((page - 1) * 50)
-            .Take(50)
+            .Skip((page - 1) * Limits.PageSize)
+            .Take(Limits.PageSize)
             .ToListAsync(ct);
     }
 

@@ -1,3 +1,13 @@
+import {
+  weekdays,
+  weekdayOrder,
+  clock,
+  limits,
+  organizationSavedEvent,
+  methods,
+  messages,
+} from "../../config/constants";
+import { routes } from "../../config/apiurl";
 import { useState, useEffect, type FormEvent } from "react";
 import {
   request,
@@ -8,21 +18,9 @@ import {
 } from "../../config/api";
 import { HoursEditor } from "../services/HoursEditor";
 
-const weekdayOrder = [1, 2, 3, 4, 5, 6, 0];
-const weekdayShort = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const weekdayLong = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
-
 function holidayStatus(dateStr: string): { label: string; kind: string } {
   const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(clock.digits, "0")}-${String(now.getDate()).padStart(clock.digits, "0")}`;
   if (dateStr === today) return { label: "Today", kind: "today" };
   return dateStr > today
     ? { label: "Upcoming", kind: "upcoming" }
@@ -44,7 +42,7 @@ export function useSettings(session: Session) {
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    request<Settings>("organization/settings", session)
+    request<Settings>(routes.organizationSettings, session)
       .then((result) => {
         if (active) setData(result);
       })
@@ -89,11 +87,13 @@ export default function OrganizationSettings({
   }
 
   function updateAllDaysTime(key: "opens" | "closes", value: string) {
-    const previous = org[key].slice(0, 5);
+    const previous = org[key].slice(0, clock.timeLength);
     edit({
       [key]: value,
       workingDays: org.workingDays.map((wd) =>
-        wd[key].slice(0, 5) === previous ? { ...wd, [key]: value } : wd,
+        wd[key].slice(0, clock.timeLength) === previous
+          ? { ...wd, [key]: value }
+          : wd,
       ),
     });
   }
@@ -101,14 +101,14 @@ export default function OrganizationSettings({
   function upsertHoliday() {
     const name = holidayName.trim();
     if (!name || !holidayDate) {
-      setHolidayError("Enter both a holiday name and date.");
+      setHolidayError(messages.missingHoliday);
       return;
     }
     const duplicate = org.holidays.some(
       (h) => h.date === holidayDate && h.date !== editingDate,
     );
     if (duplicate) {
-      setHolidayError("A holiday is already configured for that date.");
+      setHolidayError(messages.duplicateHoliday);
       return;
     }
     const next: Holiday[] = editingDate
@@ -131,25 +131,25 @@ export default function OrganizationSettings({
     setIsError(false);
     try {
       const result = await request<Organization>(
-        "organization/settings",
+        routes.organizationSettings,
         session,
         {
           ...org,
           email: org.email || null,
           phone: org.phone || null,
-          opens: org.opens.slice(0, 5),
-          closes: org.closes.slice(0, 5),
+          opens: org.opens.slice(0, clock.timeLength),
+          closes: org.closes.slice(0, clock.timeLength),
           workingDays: org.workingDays.map((wd) => ({
             ...wd,
-            opens: wd.opens.slice(0, 5),
-            closes: wd.closes.slice(0, 5),
+            opens: wd.opens.slice(0, clock.timeLength),
+            closes: wd.closes.slice(0, clock.timeLength),
           })),
         },
-        "PUT",
+        methods.put,
       );
       edit(result);
-      window.dispatchEvent(new Event("organization-saved"));
-      setMessage("Organization settings saved.");
+      window.dispatchEvent(new Event(organizationSavedEvent));
+      setMessage(messages.settingsSaved);
     } catch (e) {
       setIsError(true);
       setMessage((e as Error).message);
@@ -164,7 +164,7 @@ export default function OrganizationSettings({
     type = "text",
     required = false,
     min = 1,
-    max = 1440,
+    max: number = limits.durationMinutes,
   ) {
     const val = String(org[key] ?? "");
     return (
@@ -175,7 +175,7 @@ export default function OrganizationSettings({
           required={required}
           min={type === "number" ? min : undefined}
           max={type === "number" ? max : undefined}
-          value={type === "time" ? val.slice(0, 5) : val}
+          value={type === "time" ? val.slice(0, clock.timeLength) : val}
           onChange={(e) => {
             const nextVal = e.target.value;
             if (key === "opens" || key === "closes") {
@@ -199,20 +199,7 @@ export default function OrganizationSettings({
           {field("name", "Organization name", "text", true)}
           <label>
             Organization type
-            <select
-              required
-              value={org.category}
-              onChange={(e) => edit({ category: e.target.value })}
-            >
-              {!data.categories.includes(org.category) && (
-                <option value={org.category} disabled>
-                  {org.category} — choose type
-                </option>
-              )}
-              {data.categories.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+            <input readOnly value={org.category} />
           </label>
           {field("description", "Description")}
           {field("address", "Address")}
@@ -254,7 +241,7 @@ export default function OrganizationSettings({
                     })
                   }
                 />
-                {weekdayShort[dayIndex]}
+                {weekdays[dayIndex]}
               </label>
             );
           })}
@@ -282,7 +269,7 @@ export default function OrganizationSettings({
               if (!row) return null;
               return (
                 <div className="day-timing-row" key={dayIndex}>
-                  <strong>{weekdayLong[dayIndex].slice(0, 3)}</strong>
+                  <strong>{weekdays[dayIndex]}</strong>
                   {row.isOpen ? (
                     <HoursEditor
                       allowBreaks={false}
@@ -314,7 +301,7 @@ export default function OrganizationSettings({
             Holiday name
             <input
               type="text"
-              maxLength={100}
+              maxLength={limits.holidayName}
               placeholder="e.g. Republic Day"
               value={holidayName}
               onChange={(e) => {
@@ -430,9 +417,16 @@ export default function OrganizationSettings({
             "number",
             true,
             0,
-            365,
+            limits.advanceDays,
           )}
-          {field("padding", "Token number padding", "number", true, 1, 8)}
+          {field(
+            "padding",
+            "Token number padding",
+            "number",
+            true,
+            1,
+            limits.tokenDigits,
+          )}
           {field("prefix", "Organization prefix (optional)")}
           <label>
             Appointment booking
@@ -452,11 +446,8 @@ export default function OrganizationSettings({
           duration is configured individually on each service.
         </p>
         <button>Save changes</button>
-        {message && (
-          <p role={isError ? "alert" : "status"}>{message}</p>
-        )}
+        {message && <p role={isError ? "alert" : "status"}>{message}</p>}
       </fieldset>
     </form>
   );
 }
-

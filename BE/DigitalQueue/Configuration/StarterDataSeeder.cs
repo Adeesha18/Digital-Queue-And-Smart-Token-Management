@@ -38,18 +38,18 @@ internal static class StarterDataSeeder
         {
             organization = new Organization
             {
-                Name = demo ? "General Hospital" : "Digital Queue",
-                Category = demo ? "Hospital" : "Other",
+                Name = Defaults.OrganizationName,
+                Category = Defaults.Hospital,
                 Description = "",
                 IsActive = true,
-                Opens = new(9, 0),
-                Closes = new(18, 0),
-                WorkingDays = Enumerable.Range(0, 7).Select(day => new OrganizationWorkingDay
+                Opens = new(Defaults.OpeningHour, 0),
+                Closes = new(Defaults.ClosingHour, 0),
+                WorkingDays = Enumerable.Range(0, CalendarRules.DaysPerWeek).Select(day => new OrganizationWorkingDay
                 {
                     DayOfWeek = (byte)day,
                     IsOpen = day != 0,
-                    Opens = new(9, 0),
-                    Closes = new(18, 0)
+                    Opens = new(Defaults.OpeningHour, 0),
+                    Closes = new(Defaults.ClosingHour, 0)
                 }).ToList()
             };
             db.Add(organization);
@@ -58,7 +58,7 @@ internal static class StarterDataSeeder
         else
         {
             var existingDays = organization.WorkingDays.Select(w => w.DayOfWeek).ToHashSet();
-            for (byte day = 0; day < 7; day++)
+            for (byte day = 0; day < CalendarRules.DaysPerWeek; day++)
             {
                 if (existingDays.Contains(day)) continue;
                 organization.WorkingDays.Add(new OrganizationWorkingDay
@@ -74,12 +74,8 @@ internal static class StarterDataSeeder
 
         if (!demo || hasServices) return changed;
 
-        Add("General Consultation", "GEN", 15, 9, 17, 2);
-        Add("Dental Consultation", "DEN", 30, 10, 17, 1);
-        Add("Laboratory Services", "LAB", 10, 9, 16, 2);
-        Add("Pharmacy", "PHA", 5, 9, 18, 1);
-        Add("Billing and Payments", "BIL", 5, 9, 18, 1);
-        Add("Health Checkup", "HLT", 20, 9, 15, 1);
+        foreach (var item in Defaults.HospitalServices)
+            Add(item.Name, item.Prefix, item.Minutes, item.Start, item.End, item.Counters);
         return true;
 
         void Add(string name, string prefix, int minutes, int start, int end, int desks)
@@ -92,19 +88,19 @@ internal static class StarterDataSeeder
                 Code = prefix,
                 EstimatedDurationMinutes = minutes,
                 IsActive = true,
-                DailyTokenLimit = Math.Min(30, (end - start - 1) * 60 / minutes * desks),
+                DailyTokenLimit = Math.Min(Defaults.DailyLimit, (end - start - 1) * CalendarRules.MinutesPerHour / minutes * desks),
                 CreatedAtUtc = DateTime.UtcNow,
-                Schedule = Enumerable.Range(0, 7).Select(day => new ServiceSchedule
+                Schedule = Enumerable.Range(0, CalendarRules.DaysPerWeek).Select(day => new ServiceSchedule
                 {
                     DayOfWeek = (byte)day,
                     IsOpen = day != 0,
                     Opens = new(start, 0),
                     Closes = new(end, 0),
-                    Breaks = day != 0 ? [new("Lunch", new(13, 0), new(14, 0))] : []
+                    Breaks = day != 0 ? [new(Defaults.Lunch, new(Defaults.LunchStartHour, 0), new(Defaults.LunchEndHour, 0))] : []
                 }).ToList()
             };
             foreach (int i in Enumerable.Range(1, desks))
-                db.Add(new Counter { Service = service, Name = $"{prefix} Counter {i}", IsActive = true });
+                db.Add(new Counter { Service = service, Name = string.Format(Defaults.CounterName, prefix, i), IsActive = true });
         }
     }
 }

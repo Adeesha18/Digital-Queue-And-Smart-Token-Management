@@ -9,7 +9,7 @@ public sealed class OrganizationHolidayConfiguration : IEntityTypeConfiguration<
     public void Configure(EntityTypeBuilder<OrganizationHoliday> b)
     {
         b.HasKey(x => x.OrganizationHolidayId);
-        b.Property(x => x.Name).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(Limits.HolidayNameLength).IsRequired();
         b.HasIndex(x => new { x.ServiceProviderId, x.Date }).IsUnique();
         b.HasOne(x => x.ServiceProvider).WithMany(p => p.Holidays)
             .HasForeignKey(x => x.ServiceProviderId).OnDelete(DeleteBehavior.Cascade);

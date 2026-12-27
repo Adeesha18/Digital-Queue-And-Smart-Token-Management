@@ -6,12 +6,12 @@ public sealed class ServiceProvider
     public string? Phone { get; set; }
     public string? Email { get; set; }
     public string? TimeZoneId { get; set; }
-    public int AdvanceDays { get; set; } = 15;
-    public int Padding { get; set; } = 3;
+    public int AdvanceDays { get; set; } = Defaults.AdvanceDays;
+    public int Padding { get; set; } = Defaults.TokenDigits;
     public string Prefix { get; set; } = "";
     public bool Appointments { get; set; } = true;
-    public TimeOnly Opens { get; set; } = new(9, 0);
-    public TimeOnly Closes { get; set; } = new(18, 0);
+    public TimeOnly Opens { get; set; } = new(Defaults.OpeningHour, 0);
+    public TimeOnly Closes { get; set; } = new(Defaults.ClosingHour, 0);
     public List<OrganizationWorkingDay> WorkingDays { get; set; } = [];
     public List<OrganizationHoliday> Holidays { get; set; } = [];
     [System.ComponentModel.DataAnnotations.Timestamp]
