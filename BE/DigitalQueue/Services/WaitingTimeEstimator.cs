@@ -5,13 +5,13 @@ public record Lane(long Id, Window[] Windows, int Ready);
 public static class WaitingTimeEstimator
 {
     // Simulate FIFO without persisting predicted assignments. Reserved entries only consume their own lane.
-    public static int? Start(Lane[] counters, IEnumerable<long?> earlier, long? provider, int duration)
+    public static int? Start(Lane[] counters, WaitingDemand demand, int duration)
     {
         var lanes = counters.ToArray();
 
-        foreach (var reservation in earlier)
+        foreach (var reservation in demand.Earlier)
             Allocate(reservation);
-        return Allocate(provider);
+        return Allocate(demand.ProviderId);
 
         int? Allocate(long? reservation)
         {

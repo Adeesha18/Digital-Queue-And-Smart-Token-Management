@@ -32,6 +32,4 @@ public sealed class UserRepository(DigitalQueueDbContext db) : IUserRepository
             .OrderBy(x => x.Name)
             .ToListAsync(ct);
     }
-
-
 }

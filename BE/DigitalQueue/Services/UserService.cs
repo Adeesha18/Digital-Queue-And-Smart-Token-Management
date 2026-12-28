@@ -16,17 +16,30 @@ public sealed class UserService(IAuthService auth, IUserRepository users, ICount
 
     public Task<Account> Status(long staffId, StatusRequest request, CancellationToken ct)
     {
-        return Update(staffId, request.IsActive, null, ct);
+        return Update(new StaffUpdate(staffId, IsActive: request.IsActive), ct);
     }
 
     public Task<Account> Assign(long staffId, AssignmentRequest request, CancellationToken ct)
     {
-        return Update(staffId, null, request.CounterIds.Distinct().ToArray(), ct);
+        return Update(new StaffUpdate(staffId, CounterIds: request.CounterIds.Distinct().ToArray()), ct);
     }
 
-    private static Account Info(User u, long[] ids) => new(u.UserId, u.Name, u.Email, u.Role, u.IsActive, ids);
-    private async Task<Account> Update(long id, bool? active, long[]? ids, CancellationToken ct)
+    private static Account Info(User u, long[] ids)
     {
+        return new Account
+        {
+            UserId = u.UserId,
+            Name = u.Name,
+            Email = u.Email,
+            Role = u.Role,
+            IsActive = u.IsActive,
+            CounterIds = ids
+        };
+    }
+
+    private async Task<Account> Update(StaffUpdate update, CancellationToken ct)
+    {
+        var (id, active, ids) = update;
         var user = Found(await users.Find(id, ct));
         Require(user.Role == UserRole.Staff, Messages.NotStaff, StatusCodes.Status400BadRequest);
         var existing = await counters.Assignments(id, ct);

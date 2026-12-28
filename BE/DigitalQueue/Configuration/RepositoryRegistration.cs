@@ -18,6 +18,7 @@ internal static class RepositoryRegistration
             .UseSeeding((context, _) => StarterDataSeeder.Seed((DigitalQueueDbContext)context, demo))
             .UseAsyncSeeding((context, _, cancellationToken) => StarterDataSeeder.SeedAsync((DigitalQueueDbContext)context, demo, cancellationToken))
             .AddInterceptors(provider.GetServices<IInterceptor>()));
+        services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IServiceRepository, ServiceRepository>();
         services.AddScoped<ICounterRepository, CounterRepository>();

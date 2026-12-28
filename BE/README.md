@@ -25,13 +25,32 @@ Run the remaining backend commands from this folder.
 
 ### Configure the API
 
-Open [DigitalQueue/appsettings.json](DigitalQueue/appsettings.json). Set `ConnectionStrings:DigitalQueue` to your local SQL Server instance and development database, using Windows authentication. For a default local instance, use the following connection string.
+Open [DigitalQueue/appsettings.json](DigitalQueue/appsettings.json) and update the existing sections with the values below. Keep the other settings in the file. Replace the JWT key and administrator password placeholders before use.
 
-```text
-Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True
+```json
+{
+  "ConnectionStrings": {
+    "DigitalQueue": "Server=localhost;Database=DigitalQueueTokenManagement;Integrated Security=True;TrustServerCertificate=True;Connection Timeout=30"
+  },
+  "Jwt": {
+    "Key": "<generated Base64 signing key>",
+    "Issuer": "DigitalQueue",
+    "Audience": "ConsoleClient",
+    "AccessTokenExpirationMinutes": 600,
+    "ClockSkewSeconds": 0
+  },
+  "Admin": {
+    "Name": "Local Administrator",
+    "Email": "admin@example.test",
+    "Password": "<your local password>"
+  },
+  "Urls": "http://localhost:5000"
+}
 ```
 
-Use `localhost\SQLEXPRESS` for a local instance named `SQLEXPRESS`. Keep `Urls` set to `http://localhost:5000` for the default API address. Set `Jwt:Key` to a unique Base64 signing key. You can generate one in PowerShell as follows.
+Set `Server` and `Database` to your local SQL Server instance and development database. The example uses Windows authentication. For SQL Server Express, use `Server=localhost\\SQLEXPRESS` inside the JSON string. For LocalDB, use `Server=(localdb)\\MSSQLLocalDB`. JSON requires two backslashes to represent one in the connection string.
+
+Both `Jwt:Issuer` and `Jwt:Audience` must be nonempty. Generate a unique Base64-encoded signing key from at least 32 random bytes. Run the following in PowerShell and paste the output into `Jwt:Key`.
 
 ```powershell
 $keyBytes = New-Object byte[] 32
@@ -82,15 +101,7 @@ A successful migration list should show no entries marked `(Pending)`. If EF rep
 
 ### Create the first administrator
 
-After migrations succeed, add or update the `Admin` section in `DigitalQueue/appsettings.json`. Use `admin@example.test` for the local account or choose your own email. Replace the password placeholder with a unique password of 10–128 characters.
-
-```json
-"Admin": {
-  "Name": "Local Administrator",
-  "Email": "admin@example.test",
-  "Password": "<your local password>"
-}
-```
+After migrations succeed, use the `Admin` settings from the configuration example to provision your local account. Choose your own email if needed and use a unique password of 10–128 characters.
 
 ```powershell
 dotnet run --project DigitalQueue --no-build -- --provision-admin
@@ -108,12 +119,31 @@ Leave the API running on [localhost:5000](http://localhost:5000) and [start the 
 
 Open [Swagger UI](http://localhost:5000/swagger/index.html). Use the admin email and password with `POST /api/auth/login`, then paste the returned `accessToken` into **Authorize**.
 
-### Generate a migration after model changes
+### Migration commands
 
 Choose a descriptive migration name and review the generated files before applying the migration. The existing migrations are sufficient for a fresh setup. The [model snapshot](DigitalQueue.Data/Migrations/DigitalQueueDbContextModelSnapshot.cs) tracks the schema used to generate the next migration.
 
 ```powershell
+# Add a migration after changing the model
 .\Migrate.ps1 Add -Name DescribeYourModelChange
+
+# Apply pending migrations
+.\Migrate.ps1 Update
+
+# List migrations and their applied or pending status
+.\.tools\dotnet-ef.exe migrations list --project DigitalQueue.Data --startup-project DigitalQueue
+
+# Remove the latest migration if it has not been applied
+.\.tools\dotnet-ef.exe migrations remove --project DigitalQueue.Data --startup-project DigitalQueue
+```
+
+Run these commands from `BE` after installing the local EF tool as shown above. The current migration list contains `20261227180126_Initial_Migration`.
+
+If the latest migration is already applied to your local development database, inspect its `Down` method and back up any data you need before rolling back. Run `database update` with the previous migration ID, then run `migrations remove` from the block above. The target `0` rolls back all migrations and can drop tables and data created by the initial migration.
+
+```powershell
+# Replace PreviousMigrationId with the ID shown by migrations list
+.\.tools\dotnet-ef.exe database update PreviousMigrationId --project DigitalQueue.Data --startup-project DigitalQueue
 ```
 
 Run `.\Migrate.ps1 Check` to build the backend solution and frontend without invoking EF. After reviewing a generated migration, run `.\Migrate.ps1 Update` to rebuild both projects and apply it. Either build failing stops the command before EF runs.

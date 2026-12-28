@@ -1,7 +1,12 @@
 namespace DigitalQueue.Services;
 
-public sealed class TicketTracker(IServiceRepository services, ICounterRepository counters, IQueueRepository queue,
-    IReportRepository reports, ServiceCalendar calendar, RequestScope scope)
+public sealed class TicketTracker(
+    IServiceRepository services,
+    ICounterRepository counters,
+    IQueueRepository queue,
+    IReportRepository reports,
+    ServiceCalendar calendar,
+    RequestScope scope)
 {
     public async Task<Tracking> Snapshot(Token token, CancellationToken ct)
     {
@@ -26,7 +31,7 @@ public sealed class TicketTracker(IServiceRepository services, ICounterRepositor
             int duration = calendar.EffectiveDuration(service, samples);
             var lanes = desks.Where(c => c.IsActive && !c.Offline)
                 .Select(c => new Lane(c.CounterId, calendar.Windows(service, date, c), ServiceCalendar.ReadyAt(c, duration, scope.Now))).ToArray();
-            var minute = WaitingTimeEstimator.Start(lanes, earlier, token.ProviderId, duration);
+            var minute = WaitingTimeEstimator.Start(lanes, new WaitingDemand(earlier, token.ProviderId), duration);
             if (minute.HasValue)
             {
                 start = Window.Clock(minute.Value);
@@ -41,10 +46,22 @@ public sealed class TicketTracker(IServiceRepository services, ICounterRepositor
         var counter = desks.Find(c => c.CounterId == token.CounterId);
         if (counter == null && token.CounterId is long id) counter = await counters.Find(id, ct);
         var isOpenDay = holiday == null && effective.IsOpen;
-        return new(Describe(token), ahead + 1, ahead, wait,
-            token.IssuedOrganizationName ?? scope.Organization.Name, token.IssuedServiceName ?? service.Name,
-            counter?.Name, serving, DateTime.UtcNow, start,
-            isOpenDay ? effective.Opens : null, isOpenDay ? effective.Closes : null,
-            isOpenDay ? effective.Breaks.Where(b => today && b.End > scope.Now).OrderBy(b => b.Start).FirstOrDefault() : null, notice);
+        return new Tracking
+        {
+            Token = Describe(token),
+            Position = ahead + 1,
+            CustomersAhead = ahead,
+            ApproximateMinutes = wait,
+            OrganizationName = token.IssuedOrganizationName ?? scope.Organization.Name,
+            ServiceName = token.IssuedServiceName ?? service.Name,
+            CounterName = counter?.Name,
+            CurrentlyServing = serving,
+            LastUpdatedUtc = DateTime.UtcNow,
+            EstimatedStart = start,
+            Opens = isOpenDay ? effective.Opens : null,
+            Closes = isOpenDay ? effective.Closes : null,
+            NextBreak = isOpenDay ? effective.Breaks.Where(b => today && b.End > scope.Now).OrderBy(b => b.Start).FirstOrDefault() : null,
+            Notice = notice
+        };
     }
 }

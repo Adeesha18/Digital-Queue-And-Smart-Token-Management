@@ -3,12 +3,22 @@ namespace DigitalQueue.Services;
 // Minute offsets from local midnight. Half-open intervals never wrap into tomorrow.
 public readonly record struct Window(int Start, int End)
 {
-    public static int Minute(TimeOnly time) => time.Hour * CalendarRules.MinutesPerHour + time.Minute;
-    public static TimeOnly Clock(int minute) => TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(minute));
+    public static int Minute(TimeOnly time)
+    {
+        return time.Hour * CalendarRules.MinutesPerHour + time.Minute;
+    }
+
+    public static TimeOnly Clock(int minute)
+    {
+        return TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(minute));
+    }
+
     public int Length => End - Start;
 
-    public bool ContainsSlot(int minute, int duration) =>
-        duration > 0 && minute >= Start && minute + duration <= End && (minute - Start) % duration == 0;
+    public bool ContainsSlot(int minute, int duration)
+    {
+        return duration > 0 && minute >= Start && minute + duration <= End && (minute - Start) % duration == 0;
+    }
 
     public static void Validate(TimeOnly open, TimeOnly close, List<ServiceBreak> breaks)
     {
@@ -39,7 +49,6 @@ public readonly record struct Window(int Start, int End)
 }
 
 public readonly record struct DayHours(bool IsOpen, TimeOnly Opens, TimeOnly Closes);
-public readonly record struct EffectiveSchedule(bool IsOpen, TimeOnly Opens, TimeOnly Closes, List<ServiceBreak> Breaks);
 
 public sealed class ServiceCalendar(RequestScope scope)
 {
@@ -58,8 +67,10 @@ public sealed class ServiceCalendar(RequestScope scope)
             : Duration(service);
     }
 
-    public OrganizationHoliday? Holiday(DateOnly date) =>
-        scope.Organization.Holidays.FirstOrDefault(h => h.Date == date);
+    public OrganizationHoliday? Holiday(DateOnly date)
+    {
+        return scope.Organization.Holidays.FirstOrDefault(h => h.Date == date);
+    }
 
     public DayHours OrgDay(byte day)
     {
@@ -71,16 +82,42 @@ public sealed class ServiceCalendar(RequestScope scope)
     public EffectiveSchedule ServiceDay(Service service, byte day)
     {
         var orgDay = OrgDay(day);
-        if (!orgDay.IsOpen) return new(false, orgDay.Opens, orgDay.Closes, []);
-        var row = service.Schedule.SingleOrDefault(s => s.DayOfWeek == day);
+        var closed = new EffectiveSchedule
+        {
+            IsOpen = false,
+            Opens = orgDay.Opens,
+            Closes = orgDay.Closes
+        };
+        if (!orgDay.IsOpen)
+        {
+            return closed;
+        }
+
+        var row = service.Schedule.SingleOrDefault(schedule => schedule.DayOfWeek == day);
         if (service.InheritOrganizationHours)
-            return new(true, orgDay.Opens, orgDay.Closes, row?.Breaks ?? []);
-        if (row == null || !row.IsOpen) return new(false, orgDay.Opens, orgDay.Closes, []);
+        {
+            return closed with { IsOpen = true, Breaks = row?.Breaks ?? [] };
+        }
+
+        if (row == null || !row.IsOpen)
+        {
+            return closed;
+        }
+
         var opens = row.Opens > orgDay.Opens ? row.Opens : orgDay.Opens;
         var closes = row.Closes < orgDay.Closes ? row.Closes : orgDay.Closes;
-        return opens < closes
-            ? new(true, opens, closes, row.Breaks)
-            : new(false, orgDay.Opens, orgDay.Closes, []);
+        if (opens >= closes)
+        {
+            return closed;
+        }
+
+        return new EffectiveSchedule
+        {
+            IsOpen = true,
+            Opens = opens,
+            Closes = closes,
+            Breaks = row.Breaks
+        };
     }
 
     public string? ClosureReason(Service service, DateOnly date)
@@ -100,19 +137,31 @@ public sealed class ServiceCalendar(RequestScope scope)
         if (Holiday(date) != null) return [];
         var effective = ServiceDay(service, (byte)date.DayOfWeek);
         if (!effective.IsOpen) return [];
-        return Intervals(effective.Opens, effective.Closes, effective.Breaks, desk);
+        return Intervals(new OperatingHours(effective.Opens, effective.Closes, effective.Breaks), desk);
     }
 
-    public static Window[] Intervals(TimeOnly opens, TimeOnly closes, List<ServiceBreak> breaks, Counter? desk)
+    public static Window[] Intervals(OperatingHours hours, Counter? desk)
     {
+        var (opens, closes, breaks) = hours;
         var open = desk?.Opens is TimeOnly start && start > opens ? start : opens;
         var close = desk?.Closes is TimeOnly end && end < closes ? end : closes;
         if (open >= close) return [];
         return Window.Split(open, close, breaks.Concat(desk?.Breaks ?? [])).ToArray();
     }
 
-    public IEnumerable<TimeOnly> Slots(Service service, DateOnly date, Counter desk, bool existing = false)
+    public IEnumerable<TimeOnly> Slots(Service service, DateOnly date, Counter desk)
     {
+        return GetSlots(service, desk, new SlotQuery(date, Existing: false));
+    }
+
+    public IEnumerable<TimeOnly> ExistingSlots(Service service, DateOnly date, Counter desk)
+    {
+        return GetSlots(service, desk, new SlotQuery(date, Existing: true));
+    }
+
+    private IEnumerable<TimeOnly> GetSlots(Service service, Counter desk, SlotQuery query)
+    {
+        var (date, existing) = query;
         if (!existing && (!service.Appointments || !scope.Organization.Appointments ||
             (date == scope.Today && desk.Offline))) yield break;
         int duration = Duration(service);
@@ -134,7 +183,7 @@ public sealed class ServiceCalendar(RequestScope scope)
                 Require(open >= effective.Opens && close <= effective.Closes,
                     string.Format(Messages.CounterOutsideService, (DayOfWeek)day, effective.Opens, effective.Closes), StatusCodes.Status400BadRequest);
             }
-            Require(Intervals(effective.Opens, effective.Closes, effective.Breaks, desk).Any(w => w.Length >= duration),
+            Require(Intervals(new OperatingHours(effective.Opens, effective.Closes, effective.Breaks), desk).Any(w => w.Length >= duration),
                 string.Format(Messages.CounterDurationConflict, (DayOfWeek)day));
         }
     }
@@ -148,6 +197,9 @@ public sealed class ServiceCalendar(RequestScope scope)
         return now + Math.Max(1, duration - (int)elapsed);
     }
 
-    public bool OpenNow(Service service, Counter desk) => !desk.Offline &&
+    public bool OpenNow(Service service, Counter desk)
+    {
+        return !desk.Offline &&
         Windows(service, scope.Today, desk).Any(w => w.Start <= Window.Minute(scope.Now) && Window.Minute(scope.Now) < w.End);
+    }
 }

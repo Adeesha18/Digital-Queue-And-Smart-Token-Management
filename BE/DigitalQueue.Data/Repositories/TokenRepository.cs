@@ -34,9 +34,9 @@ public sealed class TokenRepository(DigitalQueueDbContext db) : ITokenRepository
             .ToListAsync(ct);
     }
 
-    public Task<bool> Duplicate(long user, long service, DateOnly date, CancellationToken ct)
+    public Task<bool> Duplicate(DuplicateBookingQuery filter, CancellationToken ct)
     {
-        return db.Tokens.AnyAsync(x => x.UserId == user && x.ServiceId == service && x.BookingDate == date && x.IsActiveBooking, ct);
+        return db.Tokens.AnyAsync(x => x.UserId == filter.UserId && x.ServiceId == filter.ServiceId && x.BookingDate == filter.Date && x.IsActiveBooking, ct);
     }
 
     public async Task<int> Allocate(long service, DateOnly date, CancellationToken ct)
@@ -57,5 +57,15 @@ public sealed class TokenRepository(DigitalQueueDbContext db) : ITokenRepository
         return db.SaveChangesAsync(ct);
     }
 
+    public Task<List<long>> NotificationOwners(DateOnly today, HashSet<long>? services, CancellationToken ct)
+    {
+        var affected = db.Tokens.AsNoTracking()
+            .Where(token => token.IsActiveBooking && token.BookingDate == today && token.User.IsActive);
+        if (services != null)
+        {
+            affected = affected.Where(token => services.Contains(token.ServiceId));
+        }
 
+        return affected.Select(token => token.UserId).Distinct().ToListAsync(ct);
+    }
 }

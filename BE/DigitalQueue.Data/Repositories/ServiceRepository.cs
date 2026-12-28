@@ -43,6 +43,4 @@ public sealed class ServiceRepository(DigitalQueueDbContext db) : IServiceReposi
     {
         return db.Tokens.AnyAsync(x => x.ServiceId == id && (x.OccupiesCounter || x.BookingDate >= today && x.IsActiveBooking), ct);
     }
-
-
 }

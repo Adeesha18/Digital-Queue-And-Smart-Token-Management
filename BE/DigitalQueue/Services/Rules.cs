@@ -11,16 +11,44 @@ public static class Rules
         if (!valid)
             throw new RequestFailure(status, message);
     }
-    public static T Found<T>(T? item) where T : class => item ?? throw new RequestFailure(StatusCodes.Status404NotFound, Messages.NotFound);
-    public static void Allowed(bool permitted) => Require(permitted, Messages.Forbidden, StatusCodes.Status403Forbidden);
+
+    public static T Found<T>(T? item) where T : class
+    {
+        return item ?? throw new RequestFailure(StatusCodes.Status404NotFound, Messages.NotFound);
+    }
+
+    public static void Allowed(bool permitted)
+    {
+        Require(permitted, Messages.Forbidden, StatusCodes.Status403Forbidden);
+    }
+
     public static int PageNumber(int? page)
     {
         Require(page is null or >= 1 and <= Limits.MaxPage, Messages.InvalidPage, StatusCodes.Status400BadRequest);
         return page ?? 1;
     }
-    public static Ticket Describe(Token t) => new(t.TokenId, t.ServiceId, t.BookingDate, t.TokenNumber, t.Status, t.CounterId, t.ProviderId, t.AppointmentTime, t.Provider?.Name, t.DisplayToken ?? t.TokenNumber.ToString(), t.IssuedServiceName);
-    public static void Change(Token t, TokenStatus status, long? actor, string? reason = null)
+
+    public static Ticket Describe(Token t)
     {
+        return new Ticket
+        {
+            TokenId = t.TokenId,
+            ServiceId = t.ServiceId,
+            BookingDate = t.BookingDate,
+            TokenNumber = t.TokenNumber,
+            Status = t.Status,
+            CounterId = t.CounterId,
+            ProviderId = t.ProviderId,
+            AppointmentTime = t.AppointmentTime,
+            ProviderName = t.Provider?.Name,
+            DisplayToken = t.DisplayToken ?? t.TokenNumber.ToString(),
+            ServiceName = t.IssuedServiceName
+        };
+    }
+
+    public static void Change(Token t, TokenTransition transition)
+    {
+        var (status, actor, reason) = transition;
         var now = DateTime.UtcNow;
         if (status == TokenStatus.Called)
             t.CalledAtUtc = now;

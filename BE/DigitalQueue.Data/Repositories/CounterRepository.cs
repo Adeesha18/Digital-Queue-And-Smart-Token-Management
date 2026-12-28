@@ -28,9 +28,9 @@ public sealed class CounterRepository(DigitalQueueDbContext db) : ICounterReposi
             .ToListAsync(ct);
     }
 
-    public Task<bool> Assigned(long staff, long service, long? counter, CancellationToken ct)
+    public Task<bool> Assigned(CounterAccess filter, CancellationToken ct)
     {
-        return db.StaffCounterAssignments.AnyAsync(a => a.StaffUserId == staff && a.IsActive && a.Counter.IsActive && a.Counter.ServiceId == service && (counter == null || a.CounterId == counter), ct);
+        return db.StaffCounterAssignments.AnyAsync(a => a.StaffUserId == filter.StaffId && a.IsActive && a.Counter.IsActive && a.Counter.ServiceId == filter.ServiceId && (filter.CounterId == null || a.CounterId == filter.CounterId), ct);
     }
 
     public Task<List<StaffCounterAssignment>> Assignments(long? staff, CancellationToken ct)
@@ -65,6 +65,4 @@ public sealed class CounterRepository(DigitalQueueDbContext db) : ICounterReposi
         db.StaffCounterAssignments.AddRange(added);
         return db.SaveChangesAsync(ct);
     }
-
-
 }

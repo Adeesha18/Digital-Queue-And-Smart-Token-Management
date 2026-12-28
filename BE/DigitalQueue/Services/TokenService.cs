@@ -1,6 +1,12 @@
 namespace DigitalQueue.Services;
 
-public sealed class TokenService(ITokenRepository tokens, ICounterRepository counters, IServiceManagementService services, RequestScope scope, IServiceRepository catalog, ServiceCalendar calendar) : ITokenService
+public sealed class TokenService(
+    ITokenRepository tokens,
+    ICounterRepository counters,
+    IServiceManagementService services,
+    RequestScope scope,
+    IServiceRepository catalog,
+    ServiceCalendar calendar) : ITokenService
 {
     public async Task<Ticket> Book(BookingRequest request, CancellationToken ct)
     {
@@ -9,7 +15,7 @@ public sealed class TokenService(ITokenRepository tokens, ICounterRepository cou
         var availability = await services.Availability(service, date, ct);
         Require(availability.IsOpen, availability.Reason ?? Messages.ServiceClosed);
         Require(availability.Remaining > 0, availability.Reason ?? Messages.NoCapacity);
-        Require(!await tokens.Duplicate(scope.Id, service, date, ct), Messages.DuplicateBooking);
+        Require(!await tokens.Duplicate(new DuplicateBookingQuery(scope.Id, service, date), ct), Messages.DuplicateBooking);
         Require(request.ProviderId.HasValue == request.AppointmentTime.HasValue, Messages.AppointmentPair, StatusCodes.Status400BadRequest);
         var item = Found(await catalog.Find(service, ct));
         if (request.ProviderId is long provider)
@@ -26,7 +32,7 @@ public sealed class TokenService(ITokenRepository tokens, ICounterRepository cou
         token.IssuedOrganizationName = org.Name;
         token.IssuedServiceName = item.Name;
         token.DisplayToken = (org.Prefix.Length > 0 ? org.Prefix + Patterns.PrefixSeparator : "") + (item.Prefix ?? string.Format(Patterns.FallbackPrefix, service)) + token.TokenNumber.ToString(Patterns.DecimalFormat + org.Padding);
-        Change(token, date == scope.Today ? TokenStatus.Waiting : TokenStatus.Booked, scope.Id);
+        Change(token, new TokenTransition(date == scope.Today ? TokenStatus.Waiting : TokenStatus.Booked, scope.Id));
         await tokens.Save(token, ct);
         return Describe(token);
     }
@@ -40,7 +46,16 @@ public sealed class TokenService(ITokenRepository tokens, ICounterRepository cou
     public async Task<HistoryEntry[]> History(long tokenId, CancellationToken ct)
     {
         await Accessible(tokenId, ct);
-        return (await tokens.History(tokenId, ct)).Select(x => new HistoryEntry(x.OldStatus, x.NewStatus, DateTime.SpecifyKind(x.ChangedAtUtc, DateTimeKind.Utc), x.ActorType, x.CounterId, x.Reason)).ToArray();
+        var history = await tokens.History(tokenId, ct);
+        return history.Select(x => new HistoryEntry
+        {
+            OldStatus = x.OldStatus,
+            NewStatus = x.NewStatus,
+            ChangedAtUtc = DateTime.SpecifyKind(x.ChangedAtUtc, DateTimeKind.Utc),
+            ActorType = x.ActorType,
+            CounterId = x.CounterId,
+            Reason = x.Reason
+        }).ToArray();
     }
 
     public async Task<Ticket> Cancel(long tokenId, ReasonRequest? request, CancellationToken ct)
@@ -48,7 +63,7 @@ public sealed class TokenService(ITokenRepository tokens, ICounterRepository cou
         var token = await Accessible(tokenId, ct);
         Require(token.UserId == scope.Id || !string.IsNullOrWhiteSpace(request?.Reason), Messages.CancellationReasonRequired, StatusCodes.Status400BadRequest);
         Require(token.Status is TokenStatus.Booked or TokenStatus.Waiting, Messages.CannotCancel);
-        Change(token, TokenStatus.Cancelled, scope.Id, request?.Reason);
+        Change(token, new TokenTransition(TokenStatus.Cancelled, scope.Id, request?.Reason));
         await tokens.Save(token, ct);
         return Describe(token);
     }

@@ -1,9 +1,13 @@
 namespace DigitalQueue.Services;
 
-public sealed class ReportService(IReportRepository reports, RequestScope scope, ICounterRepository counters) : IReportService
+public sealed class ReportService(
+    IReportRepository reports,
+    RequestScope scope,
+    ICounterRepository counters) : IReportService
 {
-    public async Task<DailyReport> Daily(DateOnly date, long? serviceId, long? counterId, CancellationToken ct)
+    public async Task<DailyReport> Daily(DailyReportQuery query, CancellationToken ct)
     {
+        var (date, serviceId, counterId) = query;
         Require(date != default, Messages.DateRequired, StatusCodes.Status400BadRequest);
         if (serviceId != null)
             await scope.CheckAccess(serviceId.Value, counterId, ct);
@@ -11,11 +15,20 @@ public sealed class ReportService(IReportRepository reports, RequestScope scope,
             await scope.CheckAccess(Found(await counters.Find(counterId.Value, ct)).ServiceId, counterId, ct);
         if (date == scope.Today)
             await scope.Activate(serviceId, ct);
-        var counts = await reports.Counts(date, serviceId, counterId, scope.Staff, ct);
+        var filter = new ReportFilter(query, scope.Staff);
+        var counts = await reports.Counts(filter, ct);
         foreach (var state in Enum.GetValues<TokenStatus>())
             counts.TryAdd(state, 0);
-        return new(date, serviceId, counterId, counterId != null, counts.Values.Sum(), counts, await reports.ServiceMinutes(date, serviceId, counterId, scope.Staff, ct), await reports.WaitMinutes(date, serviceId, counterId, scope.Staff, ct));
+        return new DailyReport
+        {
+            Date = date,
+            ServiceId = serviceId,
+            CounterId = counterId,
+            ExcludesUnassigned = counterId != null,
+            TotalIssued = counts.Values.Sum(),
+            Counts = counts,
+            AverageServiceMinutes = await reports.ServiceMinutes(filter, ct),
+            AverageWaitingMinutes = await reports.WaitMinutes(filter, ct)
+        };
     }
-
-
 }
