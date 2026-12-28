@@ -2,7 +2,10 @@ using Microsoft.AspNetCore.Identity;
 
 namespace DigitalQueue.Services;
 
-public sealed class AuthService(IUserRepository users, IPasswordHasher<User> hasher, IAccessTokenIssuer tokens) : IAuthService
+public sealed class AuthService(
+    IUserRepository users,
+    IPasswordHasher<User> hasher,
+    IAccessTokenIssuer tokens) : IAuthService
 {
     private static readonly User UnknownUser = new();
     private static readonly string UnknownPasswordHash = new PasswordHasher<User>()
@@ -22,7 +25,15 @@ public sealed class AuthService(IUserRepository users, IPasswordHasher<User> has
         var user = new User { Name = request.Name.Trim(), Email = email, Role = role, IsActive = true, CreatedAtUtc = DateTime.UtcNow };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
         await users.Add(user, ct);
-        return new(user.UserId, user.Name, user.Email, role, true, []);
+        return new Account
+        {
+            UserId = user.UserId,
+            Name = user.Name,
+            Email = user.Email,
+            Role = role,
+            IsActive = true,
+            CounterIds = []
+        };
     }
 
     public async Task<LoginResponse> Login(LoginRequest request, CancellationToken ct)
@@ -31,6 +42,12 @@ public sealed class AuthService(IUserRepository users, IPasswordHasher<User> has
         var valid = hasher.VerifyHashedPassword(user ?? UnknownUser, user?.PasswordHash ?? UnknownPasswordHash, request.Password);
         if (user is not { IsActive: true } || valid == PasswordVerificationResult.Failed)
             throw new RequestFailure(StatusCodes.Status401Unauthorized, Messages.InvalidCredentials);
-        return new(tokens.Issue(user), user.Role);
+        return new LoginResponse
+        {
+            AccessToken = tokens.Issue(user),
+            Role = user.Role,
+            Name = user.Name,
+            Email = user.Email
+        };
     }
 }

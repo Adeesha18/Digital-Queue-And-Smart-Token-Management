@@ -8,6 +8,8 @@ internal static class ServiceRegistration
     {
         services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(configuration[ConfigKeys.TimeZone]!));
         services.AddHttpContextAccessor();
+        services.AddScoped<IOrganizationService, OrganizationService>();
+        services.AddScoped<IServiceQueryService, ServiceQueryService>();
         services.AddScoped<RequestScope>();
         services.AddScoped<ServiceCalendar>();
         services.AddScoped<SettingsStore>();

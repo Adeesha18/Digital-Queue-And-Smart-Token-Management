@@ -1,6 +1,12 @@
 namespace DigitalQueue.Services;
 
-public sealed class CounterService(ICounterRepository counters, IServiceRepository services, RequestScope scope, SettingsStore store, ServiceCalendar calendar) : ICounterService
+public sealed class CounterService(
+    ICounterRepository counters,
+    IServiceRepository services,
+    RequestScope scope,
+    ISettingsRepository settingsRepository,
+    SettingsStore store,
+    ServiceCalendar calendar) : ICounterService
 {
     public async Task<CounterInfo[]> Mine(CancellationToken ct)
     {
@@ -15,17 +21,17 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
 
     public Task<CounterInfo> Create(CounterRequest request, CancellationToken ct)
     {
-        return Configure(new Counter { IsActive = true }, request, null, ct);
+        return Configure(new Counter { IsActive = true }, new CounterUpdate(Request: request), ct);
     }
 
     public async Task<CounterInfo> Update(long counterId, CounterRequest request, CancellationToken ct)
     {
-        return await Configure(Found(await counters.Find(counterId, ct)), request, null, ct);
+        return await Configure(Found(await counters.Find(counterId, ct)), new CounterUpdate(Request: request), ct);
     }
 
     public async Task<CounterInfo> Status(long counterId, StatusRequest request, CancellationToken ct)
     {
-        return await Configure(Found(await counters.Find(counterId, ct)), null, request.IsActive, ct);
+        return await Configure(Found(await counters.Find(counterId, ct)), new CounterUpdate(IsActive: request.IsActive), ct);
     }
 
     public async Task<CounterInfo> Hours(long id, CounterHours input, CancellationToken ct)
@@ -48,20 +54,35 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         desk.Breaks = input.Breaks;
         if (hoursChanged)
             await store.ProtectAppointments(service, ct, desk);
-        store.Touch(desk);
+        settingsRepository.Touch(desk);
         await counters.Save(desk, ct);
-        await store.Audit(string.Format(AuditLabels.Counter, id), before, Info(desk), ct);
+        await store.Audit(new SettingsAudit(string.Format(AuditLabels.Counter, id), before, Info(desk)), ct);
         return Info(desk);
     }
 
     private static CounterInfo Info(Counter c)
     {
         var t = c.Tokens.SingleOrDefault(x => x.OccupiesCounter);
-        return new(c.CounterId, c.Name, c.ServiceId, c.IsActive, t?.TokenId, t?.TokenNumber, t?.BookingDate,
-            c.Offline, c.Opens, c.Closes, [.. c.Breaks], c.Version);
+        return new CounterInfo
+        {
+            CounterId = c.CounterId,
+            Name = c.Name,
+            ServiceId = c.ServiceId,
+            IsActive = c.IsActive,
+            CurrentTokenId = t?.TokenId,
+            CurrentNumber = t?.TokenNumber,
+            CurrentDate = t?.BookingDate,
+            Offline = c.Offline,
+            Opens = c.Opens,
+            Closes = c.Closes,
+            Breaks = [.. c.Breaks],
+            Version = c.Version
+        };
     }
-    private async Task<CounterInfo> Configure(Counter c, CounterRequest? request, bool? active, CancellationToken ct)
+
+    private async Task<CounterInfo> Configure(Counter c, CounterUpdate update, CancellationToken ct)
     {
+        var (request, active) = update;
         var before = Info(c);
         if (c.CounterId != 0)
         {
@@ -79,7 +100,7 @@ public sealed class CounterService(ICounterRepository counters, IServiceReposito
         }
         c.IsActive = active ?? c.IsActive;
         await counters.Save(c, ct);
-        await store.Audit(string.Format(AuditLabels.Counter, c.CounterId), before, Info(c), ct);
+        await store.Audit(new SettingsAudit(string.Format(AuditLabels.Counter, c.CounterId), before, Info(c)), ct);
         return Info(c);
     }
 }

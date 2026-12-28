@@ -1,0 +1,10 @@
+global using DigitalQueue.Common.Enums;
+global using DigitalQueue.Data.Entities;
+global using DigitalQueue.Data.Repositories.Interfaces;
+global using DigitalQueue.Services;
+global using DigitalQueue.Services.Interfaces;
+global using Microsoft.AspNetCore.Mvc;
+global using Microsoft.AspNetCore.Authorization;
+global using System.ComponentModel.DataAnnotations;
+global using static DigitalQueue.Services.Rules;
+global using DigitalQueue.Common.Models;

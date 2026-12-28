@@ -23,6 +23,7 @@ import {
   type Session,
   type Service,
   type Ticket,
+  type QueueTicket,
   type Counter,
   type Holiday,
   type ProviderCatalog,
@@ -105,7 +106,7 @@ function QueueWorkspace({
   const operate = !customer && permissions.queue.canUpdate;
   const [services, setServices] = useState<Service[]>([]);
   const [counters, setCounters] = useState<Counter[]>([]);
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tickets, setTickets] = useState<(Ticket | QueueTicket)[]>([]);
   const [choice, select] = useState(0);
   const [date, setDate] = useState(() => (customer ? "" : today));
   const [page, setPage] = useState<number>(defaults.firstPage);
@@ -203,7 +204,7 @@ function QueueWorkspace({
         setCounters(desks);
       }
       const path = id ? routes.queue(id, date, queuePage) : null;
-      const rows = path ? await request<Ticket[]>(path, session) : [];
+      const rows = path ? await request<QueueTicket[]>(path, session) : [];
       if (active) setTickets(rows);
       if (permissions.reports.canRead && date) {
         const summary = await request<{
@@ -572,7 +573,7 @@ function QueueWorkspace({
         <article>
           <input
             type="search"
-            placeholder="Search this page"
+            placeholder={customer ? "Search this page" : "Search name, email or token on this page"}
             aria-label="Search appointments"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -609,6 +610,8 @@ function QueueWorkspace({
                 t.providerId === counterId) &&
               [
                 t.displayToken,
+                !customer && "customerName" in t ? t.customerName : "",
+                !customer && "customerEmail" in t ? t.customerEmail : "",
                 t.providerName,
                 t.bookingDate,
                 t.serviceName ??
@@ -623,6 +626,12 @@ function QueueWorkspace({
             return (
               <article key={t.tokenId}>
                 <strong>#{t.displayToken}</strong>
+                {!customer && permissions.queue.canRead && "customerName" in t && (
+                  <div className="queue-customer">
+                    <strong>{t.customerName}</strong>
+                    <small>{t.customerEmail}</small>
+                  </div>
+                )}
                 <div>
                   {t.serviceName ??
                     services.find((s) => s.serviceId === t.serviceId)?.name}

@@ -20,7 +20,10 @@ public sealed class QueueHub(IUserRepository users) : Hub
     }
 }
 
-public sealed class QueueNotifications(IHubContext<QueueHub> hub, ILogger<QueueNotifications> log)
+public sealed class QueueNotifications(
+    ITokenRepository tokens,
+    IHubContext<QueueHub> hub,
+    ILogger<QueueNotifications> log)
 {
     private readonly HashSet<long> services = [];
     private readonly HashSet<long> owners = [];
@@ -39,15 +42,13 @@ public sealed class QueueNotifications(IHubContext<QueueHub> hub, ILogger<QueueN
             }
     }
 
-    public async Task Publish(DigitalQueueDbContext db, DateOnly today)
+    public async Task Publish(DateOnly today)
     {
         if (!all && services.Count == 0) return;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Defaults.NotificationTimeoutSeconds));
-            var affected = db.Tokens.AsNoTracking().Where(t => t.IsActiveBooking && t.BookingDate == today && t.User.IsActive);
-            if (!all) affected = affected.Where(t => services.Contains(t.ServiceId));
-            owners.UnionWith(await affected.Select(t => t.UserId).Distinct().ToListAsync(timeout.Token));
+            owners.UnionWith(await tokens.NotificationOwners(today, all ? null : services, timeout.Token));
             if (owners.Count > 0)
                 await hub.Clients.Users(owners.Select(id => id.ToString()).ToArray()).SendAsync(ApiMetadata.QueueChanged, timeout.Token);
         }

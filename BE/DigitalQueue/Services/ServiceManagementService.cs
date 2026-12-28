@@ -1,6 +1,11 @@
 namespace DigitalQueue.Services;
 
-public sealed class ServiceManagementService(IServiceRepository services, RequestScope scope, ServiceCalendar calendar, SettingsStore store) : IServiceManagementService
+public sealed class ServiceManagementService(
+    IServiceRepository services,
+    RequestScope scope,
+    ServiceCalendar calendar,
+    ISettingsRepository settingsRepository,
+    SettingsStore store) : IServiceManagementService
 {
     public async Task<ServiceInfo[]> List(CancellationToken ct)
     {
@@ -24,7 +29,7 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         var before = Info(service);
         service.IsActive = request.IsActive!.Value;
         await services.Save(service, ct);
-        await store.Audit(string.Format(AuditLabels.Service, serviceId), before, Info(service), ct);
+        await store.Audit(new SettingsAudit(string.Format(AuditLabels.Service, serviceId), before, Info(service)), ct);
         return Info(service);
     }
 
@@ -35,16 +40,37 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         var holiday = calendar.Holiday(date);
         var closure = calendar.ClosureReason(item, date);
         if (closure != null)
-            return new(date, 0, false, holiday?.Name, closure);
+            return new Availability
+            {
+                Date = date,
+                Remaining = 0,
+                IsOpen = false,
+                HolidayName = holiday?.Name,
+                Reason = closure
+            };
 
         var earliest = date == scope.Today ? Window.Minute(scope.Now) : 0;
         var hasTime = calendar.Windows(item, date)
             .Any(w => w.End - Math.Max(w.Start, earliest) >= calendar.Duration(item));
         if (!hasTime)
-            return new(date, 0, false, null, Messages.InsufficientTime);
+            return new Availability
+            {
+                Date = date,
+                Remaining = 0,
+                IsOpen = false,
+                HolidayName = null,
+                Reason = Messages.InsufficientTime
+            };
 
         var remaining = Math.Max(0, item.DailyTokenLimit - await services.Used(serviceId, date, ct));
-        return new(date, remaining, true, null, remaining == 0 ? Messages.CapacityReached : null);
+        return new Availability
+        {
+            Date = date,
+            Remaining = remaining,
+            IsOpen = true,
+            HolidayName = null,
+            Reason = remaining == 0 ? Messages.CapacityReached : null
+        };
     }
 
     private ServiceInfo Info(Service s)
@@ -58,12 +84,31 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
             var row = s.Schedule.SingleOrDefault(x => x.DayOfWeek == day);
             var opens = s.InheritOrganizationHours ? eff.Opens : (row?.Opens ?? eff.Opens);
             var closes = s.InheritOrganizationHours ? eff.Closes : (row?.Closes ?? eff.Closes);
-            return new Hours(day, opens, closes, [.. (row?.Breaks ?? [])]);
+            return new Hours
+            {
+                Day = day,
+                Opens = opens,
+                Closes = closes,
+                Breaks = [.. (row?.Breaks ?? [])]
+            };
         }).ToArray();
-        return new(s.ServiceId, s.Name, s.DailyTokenLimit, s.IsActive,
-            effectiveDays.Select(d => (int)d).ToArray(), s.ServiceProviderId,
-            s.Code, s.EstimatedDurationMinutes, s.Prefix, s.Appointments, s.Description,
-            schedule, s.Version, s.InheritOrganizationHours);
+        return new ServiceInfo
+        {
+            ServiceId = s.ServiceId,
+            Name = s.Name,
+            DailyTokenLimit = s.DailyTokenLimit,
+            IsActive = s.IsActive,
+            OpenDays = effectiveDays.Select(d => (int)d).ToArray(),
+            ServiceProviderId = s.ServiceProviderId,
+            Code = s.Code,
+            EstimatedDurationMinutes = s.EstimatedDurationMinutes,
+            Prefix = s.Prefix,
+            Appointments = s.Appointments,
+            Description = s.Description,
+            Schedule = schedule,
+            Version = s.Version,
+            InheritOrganizationHours = s.InheritOrganizationHours
+        };
     }
 
     private async Task<ServiceInfo> Configure(Service item, ServiceRequest request, CancellationToken ct)
@@ -82,7 +127,13 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
             {
                 var orgDay = calendar.OrgDay(day);
                 var breaks = breaksByDay.TryGetValue(day, out var b) ? b : [];
-                return new Hours(day, orgDay.Opens, orgDay.Closes, breaks);
+                return new Hours
+                {
+                    Day = day,
+                    Opens = orgDay.Opens,
+                    Closes = orgDay.Closes,
+                    Breaks = breaks
+                };
             }).ToArray();
         }
         else
@@ -112,7 +163,7 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         if (item.ServiceId != 0)
         {
             SettingsStore.CheckVersion(item.Version, request.Version);
-            store.Touch(item);
+            settingsRepository.Touch(item);
             var demand = await services.Demand(item.ServiceId, scope.Today, ct);
             Require(demand.All(p => p.Value <= request.DailyTokenLimit && days.Contains((int)p.Key.DayOfWeek)),
                 Messages.ScheduleConflict);
@@ -148,7 +199,7 @@ public sealed class ServiceManagementService(IServiceRepository services, Reques
         }
         if (item.ServiceId != 0) await store.ProtectAppointments(item, ct);
         await services.Save(item, ct);
-        await store.Audit(string.Format(AuditLabels.Service, item.ServiceId), before, Info(item), ct);
+        await store.Audit(new SettingsAudit(string.Format(AuditLabels.Service, item.ServiceId), before, Info(item)), ct);
         return Info(item);
     }
 }

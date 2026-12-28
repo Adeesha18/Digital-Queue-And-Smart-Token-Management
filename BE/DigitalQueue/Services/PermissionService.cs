@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using DigitalQueue.Models.Permissions;
-
 namespace DigitalQueue.Services;
 
 public static class PermissionService
@@ -28,13 +26,49 @@ public static class PermissionService
         var assignedOnly = user.IsInRole(nameof(UserRole.Staff));
         var operate = admin || assignedOnly;
         var book = admin || user.IsInRole(nameof(UserRole.Customer));
-        return new(
-            Services: new(operate || book, admin, admin, admin),
-            Queue: new(operate, operate, operate),
-            Bookings: new(book, book, false, book || assignedOnly),
-            Counters: new(operate, admin, admin, admin),
-            Staff: new(admin, admin, admin, admin),
-            Reports: new(operate, false, false),
-            AssignedOnly: assignedOnly);
+        return new AccessPermissions
+        {
+            Services = new ResourceAccess
+            {
+                CanRead = operate || book,
+                CanWrite = admin,
+                CanUpdate = admin,
+                CanDelete = admin
+            },
+            Queue = new ResourceAccess
+            {
+                CanRead = operate,
+                CanWrite = operate,
+                CanUpdate = operate
+            },
+            Bookings = new ResourceAccess
+            {
+                CanRead = book,
+                CanWrite = book,
+                CanUpdate = false,
+                CanDelete = book || assignedOnly
+            },
+            Counters = new ResourceAccess
+            {
+                CanRead = operate,
+                CanWrite = admin,
+                CanUpdate = admin,
+                CanDelete = admin
+            },
+            Staff = new ResourceAccess
+            {
+                CanRead = admin,
+                CanWrite = admin,
+                CanUpdate = admin,
+                CanDelete = admin
+            },
+            Reports = new ResourceAccess
+            {
+                CanRead = operate,
+                CanWrite = false,
+                CanUpdate = false
+            },
+            AssignedOnly = assignedOnly
+        };
     }
 }
