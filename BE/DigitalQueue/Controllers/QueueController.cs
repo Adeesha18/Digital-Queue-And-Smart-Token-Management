@@ -6,7 +6,7 @@ public sealed class QueueController(IQueueService queueService) : ControllerBase
 {
     [HttpGet(ApiRoutes.Queue)]
     [Authorize(Policy = Policies.ReadQueue)]
-    public Task<Ticket[]> Daily(
+    public Task<QueueTicket[]> Daily(
         long serviceId,
         [FromQuery] QueueQuery query,
         CancellationToken cancellationToken)

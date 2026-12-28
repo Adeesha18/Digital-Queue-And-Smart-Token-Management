@@ -266,6 +266,15 @@ article {
   border-bottom: 1px solid #ebe8f8;
   gap: 20px;
 }
+article .queue-customer {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.queue-customer small {
+  display: block;
+  margin-top: 4px;
+}
 article div,
 select {
   flex: 1;
@@ -358,6 +367,54 @@ main {
 }
 main > header {
   margin-bottom: 36px;
+}
+main > header .brand {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.profile-trigger {
+  anchor-name: --profile-button;
+  gap: 6px;
+  padding: 10px 12px;
+}
+#profile {
+  position: fixed;
+  inset: 7rem 5vw auto auto;
+  margin: 0;
+  width: min(19rem, 90vw);
+  padding: 20px;
+  border: 1px solid #e5e0fa;
+  border-radius: 14px;
+  box-shadow: 0 10px 32px #201d3926;
+  color: #514971;
+  overflow-wrap: anywhere;
+}
+@supports (top: anchor(bottom)) {
+  #profile {
+    position-anchor: --profile-button;
+    top: calc(anchor(bottom) + 8px);
+    right: anchor(right);
+  }
+}
+#profile strong {
+  display: block;
+  margin: 12px 0 4px;
+  color: #201d39;
+  font-size: 18px;
+}
+@media (max-width: 540px) {
+  main > header {
+    flex-wrap: wrap;
+  }
+  .account-actions {
+    margin-left: auto;
+  }
 }
 .eyebrow {
   color: #6145bc;

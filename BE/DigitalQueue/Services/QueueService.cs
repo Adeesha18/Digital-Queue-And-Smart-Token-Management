@@ -9,7 +9,7 @@ public sealed class QueueService(
     IServiceRepository services,
     ServiceCalendar calendar) : IQueueService
 {
-    public async Task<Ticket[]> Daily(long serviceId, QueueQuery query, CancellationToken ct)
+    public async Task<QueueTicket[]> Daily(long serviceId, QueueQuery query, CancellationToken ct)
     {
         var (date, page) = query;
         Require(date != default, Messages.DateRequired, StatusCodes.Status400BadRequest);
@@ -24,7 +24,7 @@ public sealed class QueueService(
             Page = PageNumber(page)
         };
         var tickets = await queue.Daily(filter, ct);
-        return tickets.Select(Describe).ToArray();
+        return tickets.ToArray();
     }
 
     public async Task<Tracking> Position(long tokenId, CancellationToken ct)

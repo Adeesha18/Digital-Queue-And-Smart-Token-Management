@@ -42,6 +42,12 @@ public sealed class AuthService(
         var valid = hasher.VerifyHashedPassword(user ?? UnknownUser, user?.PasswordHash ?? UnknownPasswordHash, request.Password);
         if (user is not { IsActive: true } || valid == PasswordVerificationResult.Failed)
             throw new RequestFailure(StatusCodes.Status401Unauthorized, Messages.InvalidCredentials);
-        return new(tokens.Issue(user), user.Role);
+        return new LoginResponse
+        {
+            AccessToken = tokens.Issue(user),
+            Role = user.Role,
+            Name = user.Name,
+            Email = user.Email
+        };
     }
 }

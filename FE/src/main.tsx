@@ -91,9 +91,20 @@ function App() {
       <main>
         <header>
           {brand}
-          <button className="link" onClick={() => setSession(undefined)}>
-            Sign out
-          </button>
+          <div className="account-actions">
+            <button className="link" onClick={() => setSession(undefined)}>
+              Sign out
+            </button>
+            <button className="profile-trigger" popoverTarget="profile">
+              <UserRound size={18} aria-hidden="true" />
+              Profile
+            </button>
+            <div id="profile" popover="auto" role="region" aria-label="My profile">
+              <span className="eyebrow">My profile</span>
+              <strong>{session.name}</strong>
+              <span>{session.email}</span>
+            </div>
+          </div>
         </header>
         <Dashboard session={session} />
       </main>

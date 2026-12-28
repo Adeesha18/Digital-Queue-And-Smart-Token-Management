@@ -8,6 +8,8 @@ import {
 import { apiUrl } from "./apiurl";
 
 export type Session = {
+  name: string;
+  email: string;
   role: Role;
   accessToken: string;
 };
@@ -118,6 +120,11 @@ export type Ticket = {
   status: string;
   counterId: number | null;
 };
+export type QueueTicket = Ticket & {
+  customerName: string;
+  customerEmail: string;
+};
+
 export type Counter = {
   slots?: string[];
   offline: boolean;

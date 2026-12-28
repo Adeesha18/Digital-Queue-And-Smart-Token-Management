@@ -25,14 +25,44 @@ public sealed class QueueRepository(DigitalQueueDbContext db) : IQueueRepository
         return db.SaveChangesAsync(ct);
     }
 
-    public Task<List<Token>> Daily(DailyQueueFilter filter, CancellationToken ct)
+    public Task<List<QueueTicket>> Daily(DailyQueueFilter filter, CancellationToken ct)
     {
-        return db.Tokens.Include(x => x.Provider)
-            .Where(x => x.ServiceId == filter.ServiceId && x.BookingDate == filter.Date)
-            .Where(x => filter.StaffId == null || x.ProviderId == null || db.StaffCounterAssignments.Any(a => a.CounterId == x.ProviderId && a.StaffUserId == filter.StaffId && a.IsActive && a.Counter.IsActive))
-            .OrderBy(x => x.TokenNumber)
+        var tickets = db.Tokens.Where(token =>
+            token.ServiceId == filter.ServiceId && token.BookingDate == filter.Date);
+
+        if (filter.StaffId is long staffId)
+        {
+            var assignedCounters = db.StaffCounterAssignments
+                .Where(assignment => assignment.StaffUserId == staffId && assignment.IsActive
+                    && assignment.Counter.IsActive && assignment.Counter.ServiceId == filter.ServiceId)
+                .Select(assignment => assignment.CounterId);
+
+            // Shared tickets are visible until a specific counter takes them.
+            tickets = tickets.Where(token =>
+                (token.ProviderId == null || assignedCounters.Contains(token.ProviderId.Value))
+                && (token.CounterId == null || assignedCounters.Contains(token.CounterId.Value)));
+        }
+
+        return tickets
+            .OrderBy(token => token.TokenNumber)
             .Skip((filter.Page - 1) * Limits.PageSize)
             .Take(Limits.PageSize)
+            .Select(token => new QueueTicket
+            {
+                TokenId = token.TokenId,
+                ServiceId = token.ServiceId,
+                BookingDate = token.BookingDate,
+                TokenNumber = token.TokenNumber,
+                Status = token.Status,
+                CounterId = token.CounterId,
+                ProviderId = token.ProviderId,
+                AppointmentTime = token.AppointmentTime,
+                ProviderName = token.Provider == null ? null : token.Provider.Name,
+                DisplayToken = token.DisplayToken ?? token.TokenNumber.ToString(),
+                ServiceName = token.IssuedServiceName,
+                CustomerName = token.User.Name,
+                CustomerEmail = token.User.Email
+            })
             .ToListAsync(ct);
     }
 
